@@ -1408,11 +1408,31 @@ app.delete('/api/admin/store/products/:id/gallery/:galleryId', requireAuth, (req
   res.status(204).end()
 })
 
-// ---- Admin: orders (read-only — fulfilment happens via the Stripe webhook) ----
+// ---- Admin: orders ----
+// Payment status (pending/paid) is only ever set by the Stripe webhook.
+// "Fulfilled" is a separate, purely admin-side flag for "I've posted this
+// out" — toggled manually here, not tied to Stripe at all.
 app.get('/api/admin/store/orders', requireAuth, (req, res) => {
   const orders = db.prepare(`SELECT * FROM store_orders ORDER BY id DESC LIMIT 200`).all()
   const itemsStmt = db.prepare(`SELECT * FROM store_order_items WHERE order_id = ?`)
   res.json(orders.map((o) => ({ ...o, items: itemsStmt.all(o.id) })))
+})
+
+app.put('/api/admin/store/orders/:id', requireAuth, (req, res) => {
+  const { id } = req.params
+  const order = db.prepare(`SELECT * FROM store_orders WHERE id = ?`).get(id)
+  if (!order) return res.status(404).json({ error: 'Not found' })
+
+  if ('fulfilled' in (req.body || {})) {
+    if (order.status !== 'paid' && order.status !== 'fulfilled') {
+      return res.status(400).json({ error: "Only a paid order can be marked fulfilled" })
+    }
+    const nextStatus = req.body.fulfilled ? 'fulfilled' : 'paid'
+    db.prepare(`UPDATE store_orders SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(nextStatus, id)
+  }
+
+  const items = db.prepare(`SELECT * FROM store_order_items WHERE order_id = ?`).all(id)
+  res.json({ ...db.prepare(`SELECT * FROM store_orders WHERE id = ?`).get(id), items })
 })
 
 // ---- Admin: groups (the storefront's browse tabs) ----

@@ -103,6 +103,8 @@ export const api = {
   deleteStoreProductGalleryImage: (id, galleryId) =>
     request(`/admin/store/products/${id}/gallery/${galleryId}`, { method: 'DELETE' }),
   getAdminStoreOrders: () => request('/admin/store/orders'),
+  setAdminStoreOrderFulfilled: (id, fulfilled) =>
+    request(`/admin/store/orders/${id}`, { method: 'PUT', body: JSON.stringify({ fulfilled }) }),
   createStoreGroup: (title) => request('/admin/store/groups', { method: 'POST', body: JSON.stringify({ title }) }),
   updateStoreGroup: (id, title) =>
     request(`/admin/store/groups/${id}`, { method: 'PUT', body: JSON.stringify({ title }) }),

@@ -15,6 +15,22 @@ function formatOrderTime(iso) {
   })
 }
 
+// Stripe's shipping_details — a flat {name, address: {line1, line2, city,
+// state, postal_code, country}} — with any field it didn't collect left
+// null. Joins only what's actually there into readable lines.
+function formatShippingAddress(json) {
+  if (!json) return null
+  let parsed
+  try {
+    parsed = JSON.parse(json)
+  } catch {
+    return null
+  }
+  const a = parsed.address || {}
+  const lines = [parsed.name, a.line1, a.line2, [a.city, a.state].filter(Boolean).join(', '), a.postal_code, a.country]
+  return lines.filter(Boolean)
+}
+
 export default function StoreAdmin() {
   const [activeId, setActiveId] = useState(null)
   const [view, setView] = useState('products') // products | orders
@@ -338,6 +354,7 @@ function ProductList({ onSelect }) {
 
 function OrderList() {
   const [orders, setOrders] = useState(null)
+  const [busyId, setBusyId] = useState(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -351,26 +368,65 @@ function OrderList() {
   if (!orders) return <div className="admin-muted">Loading orders…</div>
   if (orders.length === 0) return <p className="admin-muted">No orders yet.</p>
 
+  const handleToggleFulfilled = async (order) => {
+    setError('')
+    setBusyId(order.id)
+    try {
+      const updated = await api.setAdminStoreOrderFulfilled(order.id, order.status !== 'fulfilled')
+      setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, ...updated } : o)))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   return (
     <div className="admin-card">
-      {orders.map((o) => (
-        <div key={o.id} className="admin-order-row">
-          <div className="admin-order-row-head">
-            <span className={`admin-order-status admin-order-status-${o.status}`}>{o.status}</span>
-            <span className="admin-order-row-name">{o.customer_name || o.customer_email || `Order #${o.id}`}</span>
-            <span className="admin-order-row-total">{formatPrice(o.amount_total_cents)}</span>
-            <span className="admin-order-row-time">{formatOrderTime(o.created_at)}</span>
-          </div>
-          {o.customer_email && <div className="admin-muted" style={{ fontSize: 13 }}>{o.customer_email}</div>}
-          <div className="admin-order-row-items">
-            {o.items.map((item) => (
-              <span key={item.id} className="admin-order-row-item">
-                {item.quantity}× {item.title}
-              </span>
-            ))}
-          </div>
+      {error && (
+        <div className="admin-error" style={{ marginBottom: 16 }}>
+          {error}
         </div>
-      ))}
+      )}
+      {orders.map((o) => {
+        const addressLines = formatShippingAddress(o.shipping_address)
+        const canFulfill = o.status === 'paid' || o.status === 'fulfilled'
+        return (
+          <div key={o.id} className="admin-order-row">
+            <div className="admin-order-row-head">
+              <span className={`admin-order-status admin-order-status-${o.status}`}>{o.status}</span>
+              <span className="admin-order-row-name">{o.customer_name || o.customer_email || `Order #${o.id}`}</span>
+              <span className="admin-order-row-total">{formatPrice(o.amount_total_cents)}</span>
+              <span className="admin-order-row-time">{formatOrderTime(o.created_at)}</span>
+              {canFulfill && (
+                <button
+                  type="button"
+                  className={`admin-btn admin-btn-small ${o.status === 'fulfilled' ? 'admin-btn-ghost' : 'admin-btn-primary'}`}
+                  onClick={() => handleToggleFulfilled(o)}
+                  disabled={busyId === o.id}
+                >
+                  {o.status === 'fulfilled' ? 'Fulfilled ✓' : 'Mark fulfilled'}
+                </button>
+              )}
+            </div>
+            {o.customer_email && <div className="admin-muted" style={{ fontSize: 13 }}>{o.customer_email}</div>}
+            {addressLines && (
+              <div className="admin-order-address">
+                {addressLines.map((line, i) => (
+                  <span key={i}>{line}</span>
+                ))}
+              </div>
+            )}
+            <div className="admin-order-row-items">
+              {o.items.map((item) => (
+                <span key={item.id} className="admin-order-row-item">
+                  {item.quantity}× {item.title}
+                </span>
+              ))}
+            </div>
+          </div>
+        )
+      })}
     </div>
   )
 }
