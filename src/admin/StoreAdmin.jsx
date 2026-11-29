@@ -35,11 +35,65 @@ export default function StoreAdmin() {
           <button className={`admin-tab ${view === 'orders' ? 'active' : ''}`} onClick={() => setView('orders')}>
             Orders
           </button>
+          <button className={`admin-tab ${view === 'settings' ? 'active' : ''}`} onClick={() => setView('settings')}>
+            Settings
+          </button>
         </nav>
       </div>
 
       {view === 'products' && <ProductList onSelect={setActiveId} />}
       {view === 'orders' && <OrderList />}
+      {view === 'settings' && <StoreSettings />}
+    </div>
+  )
+}
+
+function StoreSettings() {
+  const [intro, setIntro] = useState('')
+  const [initialIntro, setInitialIntro] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [status, setStatus] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    api.getCopy().then((overrides) => {
+      const value = overrides.store_intro || ''
+      setIntro(value)
+      setInitialIntro(value)
+    })
+  }, [])
+
+  const dirty = intro !== initialIntro
+
+  const handleSave = async () => {
+    setSaving(true)
+    setError('')
+    setStatus('')
+    try {
+      await api.updateCopy({ store_intro: intro })
+      setInitialIntro(intro)
+      setStatus('Saved.')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="admin-card">
+      <h2 className="admin-section-title">Store copy</h2>
+      <label className="admin-field">
+        <span>Intro text (shown centered under the logo)</span>
+        <textarea rows={3} value={intro} onChange={(e) => setIntro(e.target.value)} />
+      </label>
+      <div className="admin-save-row">
+        <button className="admin-btn admin-btn-primary" onClick={handleSave} disabled={saving || !dirty}>
+          {saving ? 'Saving…' : 'Save changes'}
+        </button>
+        {status && <span className="admin-status-ok">{status}</span>}
+        {error && <span className="admin-error">{error}</span>}
+      </div>
     </div>
   )
 }

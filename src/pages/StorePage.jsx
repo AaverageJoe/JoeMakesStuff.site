@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
+import { useCopy } from '../copy'
 import StoreLogo from '../store/StoreLogo'
 import ProductCard from '../store/ProductCard'
 import CartBar from '../store/CartBar'
@@ -11,6 +12,7 @@ export default function StorePage() {
   const [storeEnabled, setStoreEnabled] = useState(false)
   const [loadError, setLoadError] = useState(false)
   const { cart, add, changeQuantity } = useCart()
+  const { copy } = useCopy()
 
   useEffect(() => {
     api
@@ -32,12 +34,16 @@ export default function StorePage() {
   return (
     <section id="storebeta">
       <div className="container store-container">
+        {products && (
+          <div className="store-cart-corner">
+            <CartBar cart={cart} products={products} onChangeQuantity={changeQuantity} storeEnabled={storeEnabled} />
+          </div>
+        )}
+
         <header className="store-header">
           <StoreLogo />
-          {products && <CartBar cart={cart} products={products} onChangeQuantity={changeQuantity} storeEnabled={storeEnabled} />}
+          <p className="store-intro">{copy.store_intro}</p>
         </header>
-
-        <p className="store-intro">A small selection of things made by Joe — limited stock, while supplies last.</p>
 
         {loadError && <p className="store-cart-error">Couldn't load the store right now — try again shortly.</p>}
 

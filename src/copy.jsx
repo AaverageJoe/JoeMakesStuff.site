@@ -45,6 +45,11 @@ export const COPY_DEFAULTS = {
     "Whether it's rapid prototyping, an interactive exhibit, or an R&D consultation — let's talk about how to bring it to life.",
 
   footer_tagline: 'Creative Technology Studio',
+
+  // Not listed in COPY_GROUPS/the generic Site Copy admin page — edited
+  // instead from Admin → Store → Settings, alongside the rest of the store's
+  // own config, which is where it actually belongs conceptually.
+  store_intro: 'A small selection of things made by Joe — limited stock, while supplies last.',
 }
 
 // Grouped for the admin form — not used on the public site.
