@@ -1,32 +1,31 @@
 import { useState } from 'react'
+import { Link } from '../router'
 
 function formatPrice(cents) {
   return `£${(cents / 100).toFixed(2)}`
 }
 
-export default function ProductCard({ product, quantityInCart, onAdd, onChangeQuantity, onOpenGallery }) {
+export default function ProductCard({ product, quantityInCart, onAdd, onChangeQuantity }) {
   const [qty, setQty] = useState(1)
   const soldOut = product.stock_quantity <= 0
   const maxAddable = Math.max(0, product.stock_quantity - quantityInCart)
+  const href = `/storebeta/product/${product.id}`
 
   return (
     <div className={`store-card ${soldOut ? 'is-sold-out' : ''}`}>
-      <button
-        type="button"
-        className="store-card-media"
-        onClick={() => onOpenGallery(product)}
-        aria-label={`View photos of ${product.title}`}
-      >
+      <Link to={href} className="store-card-media" aria-label={`View ${product.title}`}>
         {product.showcase_image ? (
           <img src={product.showcase_image} alt={product.title} loading="lazy" />
         ) : (
           <div className="store-card-placeholder">No photo yet</div>
         )}
         {soldOut && <div className="store-card-badge">Sold Out</div>}
-      </button>
+      </Link>
 
       <div className="store-card-body">
-        <h3 className="store-card-title">{product.title}</h3>
+        <h3 className="store-card-title">
+          <Link to={href}>{product.title}</Link>
+        </h3>
         <div className="store-card-price">{formatPrice(product.price_cents)}</div>
         {product.description && <p className="store-card-desc">{product.description}</p>}
 

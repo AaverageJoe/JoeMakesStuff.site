@@ -87,6 +87,7 @@ export const api = {
 
   getStoreStatus: () => request('/store/status'),
   getStoreProducts: () => request('/store/products'),
+  getStoreProduct: (id) => request(`/store/products/${id}`),
   checkoutStore: (items) => request('/store/checkout', { method: 'POST', body: JSON.stringify({ items }) }),
 
   getAdminStoreProducts: () => request('/admin/store/products'),

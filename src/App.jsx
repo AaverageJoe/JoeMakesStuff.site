@@ -18,11 +18,13 @@ const AboutPage = lazy(() => import('./pages/AboutPage'))
 const ContactPage = lazy(() => import('./pages/ContactPage'))
 const CrowdIdeasPage = lazy(() => import('./pages/CrowdIdeasPage'))
 const StorePage = lazy(() => import('./pages/StorePage'))
+const StoreProductPage = lazy(() => import('./pages/StoreProductPage'))
 const StoreSuccessPage = lazy(() => import('./pages/StoreSuccessPage'))
 
 function Routes() {
   const { path } = useRouter()
   const workMatch = path.match(/^\/work\/([^/]+)\/?$/)
+  const storeProductMatch = path.match(/^\/storebeta\/product\/([^/]+)\/?$/)
 
   useEffect(() => {
     api.trackPageview(path)
@@ -36,6 +38,7 @@ function Routes() {
   else if (path === '/contact') page = <ContactPage />
   else if (path === '/crowd-ideas') page = <CrowdIdeasPage />
   else if (path === '/storebeta/success') page = <StoreSuccessPage />
+  else if (storeProductMatch) page = <StoreProductPage id={decodeURIComponent(storeProductMatch[1])} />
   else if (path === '/storebeta') page = <StorePage />
   else page = <Home />
 

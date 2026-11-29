@@ -1212,6 +1212,15 @@ app.get('/api/store/products', (req, res) => {
   res.json(products.map((p) => ({ ...p, gallery: galleryStmt.all(p.id) })))
 })
 
+app.get('/api/store/products/:id', (req, res) => {
+  const product = db.prepare(`SELECT * FROM store_products WHERE id = ? AND visible = 1`).get(req.params.id)
+  if (!product) return res.status(404).json({ error: 'Not found' })
+  const gallery = db
+    .prepare(`SELECT id, url FROM store_product_gallery WHERE product_id = ? ORDER BY position, id`)
+    .all(product.id)
+  res.json({ ...product, gallery })
+})
+
 app.post('/api/store/checkout', async (req, res) => {
   try {
     const { items } = req.body || {}
