@@ -85,6 +85,23 @@ export const api = {
     request(`/crowd-howto-steps/${id}`, { method: 'PUT', body: JSON.stringify(fields) }),
   uploadCrowdHowtoStepImage: (id, file) => uploadFile(`/crowd-howto-steps/${id}/upload`, file),
 
+  getStoreStatus: () => request('/store/status'),
+  getStoreProducts: () => request('/store/products'),
+  checkoutStore: (items) => request('/store/checkout', { method: 'POST', body: JSON.stringify({ items }) }),
+
+  getAdminStoreProducts: () => request('/admin/store/products'),
+  getAdminStoreProduct: (id) => request(`/admin/store/products/${id}`),
+  createAdminStoreProduct: (title) =>
+    request('/admin/store/products', { method: 'POST', body: JSON.stringify({ title }) }),
+  updateAdminStoreProduct: (id, fields) =>
+    request(`/admin/store/products/${id}`, { method: 'PUT', body: JSON.stringify(fields) }),
+  deleteAdminStoreProduct: (id) => request(`/admin/store/products/${id}`, { method: 'DELETE' }),
+  uploadStoreProductImage: (id, file) => uploadFile(`/admin/store/products/${id}/upload`, file),
+  addStoreProductGalleryImage: (id, file) => uploadFile(`/admin/store/products/${id}/gallery`, file),
+  deleteStoreProductGalleryImage: (id, galleryId) =>
+    request(`/admin/store/products/${id}/gallery/${galleryId}`, { method: 'DELETE' }),
+  getAdminStoreOrders: () => request('/admin/store/orders'),
+
   login: (username, password) =>
     request('/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
   logout: () => request('/logout', { method: 'POST' }),

@@ -126,6 +126,57 @@ db.exec(`
     image_url TEXT,
     position INTEGER NOT NULL DEFAULT 0
   );
+
+  -- ---------- JMS Store (beta) ----------
+  CREATE TABLE IF NOT EXISTS store_products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    price_cents INTEGER NOT NULL DEFAULT 0,
+    stock_quantity INTEGER NOT NULL DEFAULT 0,
+    showcase_image TEXT,
+    visible INTEGER NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS store_product_gallery (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    product_id INTEGER NOT NULL REFERENCES store_products(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_store_product_gallery_product ON store_product_gallery(product_id);
+
+  -- One row per Stripe Checkout attempt. Created (status='pending') right
+  -- before redirecting to Stripe, then flipped to 'paid' by the webhook once
+  -- Stripe confirms payment — the webhook is the source of truth for
+  -- fulfillment, never the browser landing back on the success page.
+  CREATE TABLE IF NOT EXISTS store_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    stripe_session_id TEXT UNIQUE,
+    stripe_payment_intent TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    customer_name TEXT,
+    customer_email TEXT,
+    shipping_address TEXT,
+    amount_total_cents INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS store_order_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id INTEGER NOT NULL REFERENCES store_orders(id) ON DELETE CASCADE,
+    product_id INTEGER REFERENCES store_products(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    unit_price_cents INTEGER NOT NULL,
+    quantity INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_store_order_items_order ON store_order_items(order_id);
 `)
 
 // Migration: `visible` was added after the initial schema — existing

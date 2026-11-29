@@ -83,11 +83,15 @@ export function buildMeta(reqPath) {
       description:
         'Submit an idea in person and watch it print out on the spot — a live, crowd-sourced idea wall by creative technologist Joe Allison.',
     },
+    '/storebeta': {
+      title: `JMS Store (Beta) — ${SITE_NAME}`,
+      description: 'A small, work-in-progress store — not yet open to the public.',
+    },
   }
 
   const meta = pageMeta[reqPath] || pageMeta['/']
   const isHome = reqPath === '/'
-  const noindex = reqPath.startsWith('/admin') || reqPath.startsWith('/dashboard')
+  const noindex = reqPath.startsWith('/admin') || reqPath.startsWith('/dashboard') || reqPath.startsWith('/storebeta')
 
   return {
     title: meta.title,

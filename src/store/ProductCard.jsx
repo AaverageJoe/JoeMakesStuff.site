@@ -1,0 +1,80 @@
+import { useState } from 'react'
+
+function formatPrice(cents) {
+  return `£${(cents / 100).toFixed(2)}`
+}
+
+export default function ProductCard({ product, quantityInCart, onAdd, onChangeQuantity, onOpenGallery }) {
+  const [qty, setQty] = useState(1)
+  const soldOut = product.stock_quantity <= 0
+  const maxAddable = Math.max(0, product.stock_quantity - quantityInCart)
+
+  return (
+    <div className={`store-card ${soldOut ? 'is-sold-out' : ''}`}>
+      <button
+        type="button"
+        className="store-card-media"
+        onClick={() => onOpenGallery(product)}
+        aria-label={`View photos of ${product.title}`}
+      >
+        {product.showcase_image ? (
+          <img src={product.showcase_image} alt={product.title} loading="lazy" />
+        ) : (
+          <div className="store-card-placeholder">No photo yet</div>
+        )}
+        {soldOut && <div className="store-card-badge">Sold Out</div>}
+      </button>
+
+      <div className="store-card-body">
+        <h3 className="store-card-title">{product.title}</h3>
+        <div className="store-card-price">{formatPrice(product.price_cents)}</div>
+        {product.description && <p className="store-card-desc">{product.description}</p>}
+
+        {!soldOut && (
+          <div className="store-card-actions">
+            {quantityInCart > 0 ? (
+              <div className="store-qty-stepper">
+                <button type="button" onClick={() => onChangeQuantity(product.id, quantityInCart - 1)}>
+                  −
+                </button>
+                <span>{quantityInCart} in cart</span>
+                <button
+                  type="button"
+                  onClick={() => onChangeQuantity(product.id, quantityInCart + 1)}
+                  disabled={quantityInCart >= product.stock_quantity}
+                >
+                  +
+                </button>
+              </div>
+            ) : (
+              <>
+                {product.stock_quantity > 1 && (
+                  <select
+                    className="store-qty-select"
+                    value={qty}
+                    onChange={(e) => setQty(Number(e.target.value))}
+                    aria-label={`Quantity of ${product.title}`}
+                  >
+                    {Array.from({ length: Math.min(product.stock_quantity, 10) }, (_, i) => i + 1).map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-primary store-add-btn"
+                  onClick={() => onAdd(product.id, qty)}
+                  disabled={maxAddable <= 0}
+                >
+                  Add to cart
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

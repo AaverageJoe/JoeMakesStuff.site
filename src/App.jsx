@@ -17,6 +17,8 @@ const ServicesPage = lazy(() => import('./pages/ServicesPage'))
 const AboutPage = lazy(() => import('./pages/AboutPage'))
 const ContactPage = lazy(() => import('./pages/ContactPage'))
 const CrowdIdeasPage = lazy(() => import('./pages/CrowdIdeasPage'))
+const StorePage = lazy(() => import('./pages/StorePage'))
+const StoreSuccessPage = lazy(() => import('./pages/StoreSuccessPage'))
 
 function Routes() {
   const { path } = useRouter()
@@ -33,6 +35,8 @@ function Routes() {
   else if (path === '/about') page = <AboutPage />
   else if (path === '/contact') page = <ContactPage />
   else if (path === '/crowd-ideas') page = <CrowdIdeasPage />
+  else if (path === '/storebeta/success') page = <StoreSuccessPage />
+  else if (path === '/storebeta') page = <StorePage />
   else page = <Home />
 
   return (

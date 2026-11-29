@@ -1,0 +1,297 @@
+/* Same blueprint-grid texture as Tiny Builds / Crowd Ideas, so the store
+   reads as part of the same site rather than a bolted-on page. */
+#storebeta {
+  background-image: linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size: 32px 32px;
+  background-position: center top;
+  -webkit-mask-image: linear-gradient(180deg, transparent, black 10%, black 90%, transparent);
+  mask-image: linear-gradient(180deg, transparent, black 10%, black 90%, transparent);
+}
+
+.store-container {
+  padding-top: 24px;
+}
+
+.store-header {
+  margin-bottom: 48px;
+}
+
+.store-logo {
+  position: relative;
+  display: inline-flex;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(32px, 5vw, 48px);
+  letter-spacing: -0.02em;
+}
+
+.store-logo-tag {
+  position: absolute;
+  top: -10px;
+  right: -46px;
+  background: var(--accent);
+  color: #000;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 10px;
+  border-radius: 999px;
+  transform: rotate(8deg);
+  white-space: nowrap;
+}
+
+.store-intro {
+  max-width: 540px;
+  margin-top: 16px;
+}
+
+.store-loading {
+  color: var(--text-dim);
+}
+
+.store-layout {
+  display: grid;
+  grid-template-columns: 1fr 320px;
+  gap: 40px;
+  align-items: start;
+}
+
+.store-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 20px;
+}
+
+.store-card {
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.store-card-media {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-alt);
+  cursor: pointer;
+}
+
+.store-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.store-card-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.store-card.is-sold-out .store-card-media img {
+  filter: grayscale(1) brightness(0.6);
+}
+
+.store-card-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.store-card-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+}
+
+.store-card-title {
+  font-size: 16px;
+  margin: 0;
+}
+
+.store-card-price {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.store-card-desc {
+  font-size: 13px;
+  margin: 0;
+  flex: 1;
+}
+
+.store-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.store-qty-select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: var(--text);
+  font-family: inherit;
+}
+
+.store-add-btn {
+  flex: 1;
+  padding: 10px 16px;
+  font-size: 14px;
+}
+
+.store-qty-stepper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.store-qty-stepper button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.store-qty-stepper button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.store-cart {
+  position: sticky;
+  top: 96px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 6px;
+  padding: 20px;
+}
+
+.store-cart-heading {
+  font-size: 18px;
+  margin-bottom: 16px;
+}
+
+.store-cart-count {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+.store-cart-empty {
+  color: var(--text-dim);
+  font-size: 14px;
+  margin: 0;
+}
+
+.store-cart-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.store-cart-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.store-cart-line-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.store-cart-line-title {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.store-cart-line-price {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.store-cart-subtotal {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-display);
+  font-weight: 700;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+
+.store-cart-notice {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin: 0 0 12px;
+}
+
+.store-cart-error {
+  font-size: 13px;
+  color: #e5484d;
+  margin: 0 0 12px;
+}
+
+.store-checkout-btn {
+  width: 100%;
+}
+
+.store-success {
+  max-width: 560px;
+  padding-bottom: 96px;
+}
+
+.store-success-heading {
+  margin-top: 24px;
+}
+
+@media (max-width: 860px) {
+  .store-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .store-cart {
+    position: static;
+  }
+}

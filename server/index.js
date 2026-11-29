@@ -17,6 +17,12 @@ import { verifyLogin, requireAuth, getAdmin, setPassword } from './auth.js'
 import { FONT_KEYS } from '../src/fonts.js'
 import { buildMeta, injectSeo, generateSitemap, SITE_URL } from './seo.js'
 import { printCrowdIdea, isPrinterConnected } from './printer.js'
+import {
+  isStripeConfigured,
+  createCheckoutSession,
+  constructWebhookEvent,
+  fulfillCheckoutSession,
+} from './store.js'
 
 ffmpeg.setFfmpegPath(ffmpegInstaller.path)
 
@@ -304,6 +310,25 @@ app.use((req, res, next) => {
     if (responseTimesMs.length > RESPONSE_TIME_SAMPLE_CAP) responseTimesMs.shift()
   })
   next()
+})
+
+// Stripe webhook needs the raw request body to verify its signature, so
+// this is registered ahead of express.json() and scoped to just this one
+// path — every other route still gets the parsed JSON body as normal.
+app.post('/api/store/webhook', express.raw({ type: 'application/json' }), (req, res) => {
+  let event
+  try {
+    event = constructWebhookEvent(req.body, req.headers['stripe-signature'])
+  } catch (err) {
+    console.warn('[store] Webhook signature verification failed:', err.message)
+    return res.status(400).send(`Webhook Error: ${err.message}`)
+  }
+
+  if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+    fulfillCheckoutSession(event.data.object)
+  }
+
+  res.json({ received: true })
 })
 
 app.use(express.json({ limit: '2mb' }))
@@ -1172,6 +1197,191 @@ app.post(
   }
 )
 
+// ---------- JMS Store (beta) ----------
+// Deliberately not linked from the public nav — reachable only by visiting
+// /storebeta directly. See seo.js for the matching noindex/sitemap exclusion.
+app.get('/api/store/status', (req, res) => {
+  res.json({ configured: isStripeConfigured() })
+})
+
+app.get('/api/store/products', (req, res) => {
+  const products = db.prepare(`SELECT * FROM store_products WHERE visible = 1 ORDER BY sort_order, id`).all()
+  const galleryStmt = db.prepare(
+    `SELECT id, url FROM store_product_gallery WHERE product_id = ? ORDER BY position, id`
+  )
+  res.json(products.map((p) => ({ ...p, gallery: galleryStmt.all(p.id) })))
+})
+
+app.post('/api/store/checkout', async (req, res) => {
+  try {
+    const { items } = req.body || {}
+    const { url } = await createCheckoutSession({
+      items,
+      successUrl: `${SITE_URL}/storebeta/success?session_id={CHECKOUT_SESSION_ID}`,
+      cancelUrl: `${SITE_URL}/storebeta`,
+    })
+    res.json({ url })
+  } catch (err) {
+    res.status(400).json({ error: err.message })
+  }
+})
+
+// ---- Admin: products ----
+app.get('/api/admin/store/products', requireAuth, (req, res) => {
+  res.json(db.prepare(`SELECT * FROM store_products ORDER BY sort_order, id`).all())
+})
+
+app.get('/api/admin/store/products/:id', requireAuth, (req, res) => {
+  const product = db.prepare(`SELECT * FROM store_products WHERE id = ?`).get(req.params.id)
+  if (!product) return res.status(404).json({ error: 'Not found' })
+  const gallery = db
+    .prepare(`SELECT id, url, position FROM store_product_gallery WHERE product_id = ? ORDER BY position, id`)
+    .all(product.id)
+  res.json({ ...product, gallery })
+})
+
+app.post('/api/admin/store/products', requireAuth, (req, res) => {
+  const title = (req.body?.title || '').trim()
+  if (!title) return res.status(400).json({ error: 'Title is required' })
+  const { n: nextOrder } = db.prepare(`SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM store_products`).get()
+  const { lastInsertRowid } = db
+    .prepare(`INSERT INTO store_products (title, sort_order) VALUES (?, ?)`)
+    .run(title, nextOrder)
+  res.json({ ...db.prepare(`SELECT * FROM store_products WHERE id = ?`).get(lastInsertRowid), gallery: [] })
+})
+
+app.put('/api/admin/store/products/:id', requireAuth, (req, res) => {
+  const { id } = req.params
+  if (!db.prepare(`SELECT id FROM store_products WHERE id = ?`).get(id)) {
+    return res.status(404).json({ error: 'Not found' })
+  }
+
+  const body = req.body || {}
+  const updates = []
+  const values = []
+
+  if ('title' in body) {
+    updates.push('title = ?')
+    values.push(String(body.title).slice(0, 200))
+  }
+  if ('description' in body) {
+    updates.push('description = ?')
+    values.push(String(body.description).slice(0, 5000))
+  }
+  if ('price_cents' in body) {
+    const price = Number(body.price_cents)
+    if (!Number.isInteger(price) || price < 0) {
+      return res.status(400).json({ error: 'price_cents must be a non-negative integer' })
+    }
+    updates.push('price_cents = ?')
+    values.push(price)
+  }
+  if ('stock_quantity' in body) {
+    const stock = Number(body.stock_quantity)
+    if (!Number.isInteger(stock) || stock < 0) {
+      return res.status(400).json({ error: 'stock_quantity must be a non-negative integer' })
+    }
+    updates.push('stock_quantity = ?')
+    values.push(stock)
+  }
+  if ('visible' in body) {
+    updates.push('visible = ?')
+    values.push(body.visible ? 1 : 0)
+  }
+  if (updates.length === 0) return res.status(400).json({ error: 'No editable fields provided' })
+
+  updates.push(`updated_at = datetime('now')`)
+  values.push(id)
+  db.prepare(`UPDATE store_products SET ${updates.join(', ')} WHERE id = ?`).run(...values)
+  res.json(db.prepare(`SELECT * FROM store_products WHERE id = ?`).get(id))
+})
+
+app.delete('/api/admin/store/products/:id', requireAuth, (req, res) => {
+  const { id } = req.params
+  db.prepare(`DELETE FROM store_products WHERE id = ?`).run(id)
+  fs.rm(path.join(UPLOADS_DIR, 'store', String(id)), { recursive: true, force: true }, () => {})
+  res.status(204).end()
+})
+
+const storeImageUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, _file, cb) => {
+      const dir = path.join(UPLOADS_DIR, 'store', req.params.id)
+      fs.mkdirSync(dir, { recursive: true })
+      cb(null, dir)
+    },
+    filename: (_req, file, cb) => cb(null, `showcase-${Date.now()}${path.extname(file.originalname) || ''}`),
+  }),
+  limits: { fileSize: 20 * 1024 * 1024 },
+})
+
+app.post(
+  '/api/admin/store/products/:id/upload',
+  requireAuth,
+  storeImageUpload.single('file'),
+  async (req, res) => {
+    const { id } = req.params
+    if (!db.prepare(`SELECT id FROM store_products WHERE id = ?`).get(id)) {
+      return res.status(404).json({ error: 'Not found' })
+    }
+    if (!req.file) return res.status(400).json({ error: 'No file uploaded' })
+
+    await optimizeImageFile(req.file.path, req.file.mimetype)
+    const url = `/uploads/store/${id}/${req.file.filename}`
+    db.prepare(`UPDATE store_products SET showcase_image = ?, updated_at = datetime('now') WHERE id = ?`).run(url, id)
+    res.json({ url })
+  }
+)
+
+const storeGalleryUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, _file, cb) => {
+      const dir = path.join(UPLOADS_DIR, 'store', req.params.id, 'gallery')
+      fs.mkdirSync(dir, { recursive: true })
+      cb(null, dir)
+    },
+    filename: (_req, file, cb) => cb(null, `${crypto.randomBytes(6).toString('hex')}${path.extname(file.originalname) || ''}`),
+  }),
+  limits: { fileSize: 20 * 1024 * 1024 },
+})
+
+app.post(
+  '/api/admin/store/products/:id/gallery',
+  requireAuth,
+  storeGalleryUpload.single('file'),
+  async (req, res) => {
+    const { id } = req.params
+    if (!db.prepare(`SELECT id FROM store_products WHERE id = ?`).get(id)) {
+      return res.status(404).json({ error: 'Not found' })
+    }
+    if (!req.file) return res.status(400).json({ error: 'No file uploaded' })
+
+    await optimizeImageFile(req.file.path, req.file.mimetype)
+    const url = `/uploads/store/${id}/gallery/${req.file.filename}`
+    const { n: nextPos } = db
+      .prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS n FROM store_product_gallery WHERE product_id = ?`)
+      .get(id)
+    const { lastInsertRowid } = db
+      .prepare(`INSERT INTO store_product_gallery (product_id, url, position) VALUES (?, ?, ?)`)
+      .run(id, url, nextPos)
+    res.json({ id: lastInsertRowid, url, position: nextPos })
+  }
+)
+
+app.delete('/api/admin/store/products/:id/gallery/:galleryId', requireAuth, (req, res) => {
+  const item = db.prepare(`SELECT * FROM store_product_gallery WHERE id = ?`).get(req.params.galleryId)
+  if (item) fs.unlink(path.join(__dirname, item.url.replace(/^\//, '')), () => {})
+  db.prepare(`DELETE FROM store_product_gallery WHERE id = ?`).run(req.params.galleryId)
+  res.status(204).end()
+})
+
+// ---- Admin: orders (read-only — fulfilment happens via the Stripe webhook) ----
+app.get('/api/admin/store/orders', requireAuth, (req, res) => {
+  const orders = db.prepare(`SELECT * FROM store_orders ORDER BY id DESC LIMIT 200`).all()
+  const itemsStmt = db.prepare(`SELECT * FROM store_order_items WHERE order_id = ?`)
+  res.json(orders.map((o) => ({ ...o, items: itemsStmt.all(o.id) })))
+})
+
 // ---------- Kiosk control ----------
 // Lets the rack touchscreen's own dashboard exit its fullscreen kiosk
 // Chromium so the Pi's desktop underneath is usable. Deliberately gated on
@@ -1220,7 +1430,7 @@ app.get('/sitemap.xml', (req, res) => {
 // actually served from, instead of a stale hardcoded one.
 app.get('/robots.txt', (req, res) => {
   res.type('text/plain').send(
-    `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /dashboard\n\nSitemap: ${SITE_URL}/sitemap.xml\n`
+    `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /dashboard\nDisallow: /storebeta\n\nSitemap: ${SITE_URL}/sitemap.xml\n`
   )
 })
 

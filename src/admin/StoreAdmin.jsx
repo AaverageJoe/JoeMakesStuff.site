@@ -1,0 +1,206 @@
+import { useEffect, useState } from 'react'
+import { api } from '../api'
+import StoreProductEditor from './StoreProductEditor'
+
+function formatPrice(cents) {
+  return `£${(cents / 100).toFixed(2)}`
+}
+
+function formatOrderTime(iso) {
+  return new Date(`${iso.replace(' ', 'T')}Z`).toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+export default function StoreAdmin() {
+  const [activeId, setActiveId] = useState(null)
+  const [view, setView] = useState('products') // products | orders
+
+  if (activeId) return <StoreProductEditor productId={activeId} onBack={() => setActiveId(null)} />
+
+  return (
+    <div>
+      <div className="admin-editor-head">
+        <h1 className="admin-page-title">JMS Store (Beta)</h1>
+        <nav className="admin-tabs">
+          <button
+            className={`admin-tab ${view === 'products' ? 'active' : ''}`}
+            onClick={() => setView('products')}
+          >
+            Products
+          </button>
+          <button className={`admin-tab ${view === 'orders' ? 'active' : ''}`} onClick={() => setView('orders')}>
+            Orders
+          </button>
+        </nav>
+      </div>
+
+      {view === 'products' && <ProductList onSelect={setActiveId} />}
+      {view === 'orders' && <OrderList />}
+    </div>
+  )
+}
+
+function ProductList({ onSelect }) {
+  const [products, setProducts] = useState(null)
+  const [busyId, setBusyId] = useState(null)
+  const [error, setError] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [newTitle, setNewTitle] = useState('')
+
+  useEffect(() => {
+    api.getAdminStoreProducts().then(setProducts)
+  }, [])
+
+  if (!products) return <div className="admin-muted">Loading products…</div>
+
+  const toggleVisible = async (p) => {
+    setError('')
+    setBusyId(p.id)
+    try {
+      const updated = await api.updateAdminStoreProduct(p.id, { visible: p.visible ? 0 : 1 })
+      setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, ...updated } : x)))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleCreate = async (e) => {
+    e.preventDefault()
+    if (!newTitle.trim()) return
+    setError('')
+    setCreating(true)
+    try {
+      const created = await api.createAdminStoreProduct(newTitle.trim())
+      setProducts((prev) => [...prev, created])
+      setNewTitle('')
+      onSelect(created.id)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const handleDelete = async (p) => {
+    if (!window.confirm(`Delete "${p.title}"? This removes it and its photos permanently.`)) return
+    setError('')
+    setBusyId(p.id)
+    try {
+      await api.deleteAdminStoreProduct(p.id)
+      setProducts((prev) => prev.filter((x) => x.id !== p.id))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <div>
+      <p className="admin-muted">
+        {products.length} product{products.length === 1 ? '' : 's'}. Stock reduces automatically once an order is
+        paid for, and items go "Sold Out" on the store page once it hits zero.
+      </p>
+
+      <form className="admin-new-project" onSubmit={handleCreate}>
+        <input
+          type="text"
+          placeholder="New product title…"
+          value={newTitle}
+          onChange={(e) => setNewTitle(e.target.value)}
+        />
+        <button className="admin-btn admin-btn-primary" type="submit" disabled={creating || !newTitle.trim()}>
+          {creating ? 'Creating…' : '+ New Product'}
+        </button>
+      </form>
+
+      {error && (
+        <div className="admin-error" style={{ marginBottom: 16 }}>
+          {error}
+        </div>
+      )}
+
+      <div className="admin-project-list">
+        {products.map((p) => (
+          <div className={`admin-project-row ${p.visible ? '' : 'is-hidden'}`} key={p.id}>
+            <button className="admin-project-row-main" onClick={() => onSelect(p.id)}>
+              {p.showcase_image ? (
+                <img src={p.showcase_image} alt="" />
+              ) : (
+                <div className="admin-project-row-placeholder">No image</div>
+              )}
+              <div>
+                <div className="admin-project-card-client">
+                  {formatPrice(p.price_cents)} · {p.stock_quantity <= 0 ? 'Sold out' : `${p.stock_quantity} in stock`}
+                </div>
+                <div className="admin-project-card-title">{p.title}</div>
+              </div>
+            </button>
+
+            <div className="admin-project-row-controls">
+              <button
+                className="admin-btn admin-btn-ghost admin-btn-small"
+                onClick={() => toggleVisible(p)}
+                disabled={busyId === p.id}
+              >
+                {p.visible ? 'Hide' : 'Show'}
+              </button>
+              <button
+                className="admin-btn admin-btn-ghost admin-btn-small admin-btn-danger"
+                onClick={() => handleDelete(p)}
+                disabled={busyId === p.id}
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function OrderList() {
+  const [orders, setOrders] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    api
+      .getAdminStoreOrders()
+      .then(setOrders)
+      .catch((err) => setError(err.message))
+  }, [])
+
+  if (error) return <div className="admin-error">{error}</div>
+  if (!orders) return <div className="admin-muted">Loading orders…</div>
+  if (orders.length === 0) return <p className="admin-muted">No orders yet.</p>
+
+  return (
+    <div className="admin-card">
+      {orders.map((o) => (
+        <div key={o.id} className="admin-order-row">
+          <div className="admin-order-row-head">
+            <span className={`admin-order-status admin-order-status-${o.status}`}>{o.status}</span>
+            <span className="admin-order-row-name">{o.customer_name || o.customer_email || `Order #${o.id}`}</span>
+            <span className="admin-order-row-total">{formatPrice(o.amount_total_cents)}</span>
+            <span className="admin-order-row-time">{formatOrderTime(o.created_at)}</span>
+          </div>
+          {o.customer_email && <div className="admin-muted" style={{ fontSize: 13 }}>{o.customer_email}</div>}
+          <div className="admin-order-row-items">
+            {o.items.map((item) => (
+              <span key={item.id} className="admin-order-row-item">
+                {item.quantity}× {item.title}
+              </span>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}

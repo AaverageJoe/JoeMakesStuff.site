@@ -612,3 +612,65 @@
   background: #ff4d4d;
   color: #fff;
 }
+
+/* ---------- Store: orders ---------- */
+.admin-order-row {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.admin-order-row:last-child {
+  border-bottom: none;
+}
+
+.admin-order-row-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+
+.admin-order-status {
+  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+
+.admin-order-status-paid {
+  color: #3ddc74;
+  border-color: #1f6b3a;
+}
+
+.admin-order-status-pending {
+  color: var(--text-dim);
+}
+
+.admin-order-row-name {
+  font-weight: 600;
+}
+
+.admin-order-row-total {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.admin-order-row-time {
+  margin-left: auto;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.admin-order-row-items {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
