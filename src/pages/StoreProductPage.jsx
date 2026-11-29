@@ -3,11 +3,8 @@ import { api } from '../api'
 import { Link } from '../router'
 import { useCart } from '../store/useCart'
 import Lightbox from '../components/Lightbox'
+import Price from '../store/Price'
 import '../store/store.css'
-
-function formatPrice(cents) {
-  return `£${(cents / 100).toFixed(2)}`
-}
 
 export default function StoreProductPage({ id }) {
   const [product, setProduct] = useState(null)
@@ -105,7 +102,9 @@ export default function StoreProductPage({ id }) {
 
           <div className="store-detail-info">
             <h1 className="store-detail-title">{product.title}</h1>
-            <div className="store-detail-price">{formatPrice(product.price_cents)}</div>
+            <div className="store-detail-price">
+              <Price product={product} />
+            </div>
             {product.description && <p className="store-detail-desc">{product.description}</p>}
 
             {soldOut ? (

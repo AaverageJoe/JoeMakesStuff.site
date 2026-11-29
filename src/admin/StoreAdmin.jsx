@@ -35,6 +35,9 @@ export default function StoreAdmin() {
           <button className={`admin-tab ${view === 'orders' ? 'active' : ''}`} onClick={() => setView('orders')}>
             Orders
           </button>
+          <button className={`admin-tab ${view === 'groups' ? 'active' : ''}`} onClick={() => setView('groups')}>
+            Groups
+          </button>
           <button className={`admin-tab ${view === 'settings' ? 'active' : ''}`} onClick={() => setView('settings')}>
             Settings
           </button>
@@ -43,7 +46,120 @@ export default function StoreAdmin() {
 
       {view === 'products' && <ProductList onSelect={setActiveId} />}
       {view === 'orders' && <OrderList />}
+      {view === 'groups' && <GroupList />}
       {view === 'settings' && <StoreSettings />}
+    </div>
+  )
+}
+
+function GroupList() {
+  const [groups, setGroups] = useState(null)
+  const [newTitle, setNewTitle] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [busyId, setBusyId] = useState(null)
+  const [renameDrafts, setRenameDrafts] = useState({})
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    api.getStoreGroups().then(setGroups)
+  }, [])
+
+  if (!groups) return <div className="admin-muted">Loading groups…</div>
+
+  const handleCreate = async (e) => {
+    e.preventDefault()
+    if (!newTitle.trim()) return
+    setError('')
+    setCreating(true)
+    try {
+      const created = await api.createStoreGroup(newTitle.trim())
+      setGroups((prev) => [...prev, created])
+      setNewTitle('')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const handleRename = async (group) => {
+    const title = (renameDrafts[group.id] ?? group.title).trim()
+    if (!title || title === group.title) return
+    setError('')
+    setBusyId(group.id)
+    try {
+      const updated = await api.updateStoreGroup(group.id, title)
+      setGroups((prev) => prev.map((g) => (g.id === group.id ? updated : g)))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleDelete = async (group) => {
+    if (!window.confirm(`Delete the "${group.title}" group? Products in it won't be deleted, just untagged.`)) return
+    setError('')
+    setBusyId(group.id)
+    try {
+      await api.deleteStoreGroup(group.id)
+      setGroups((prev) => prev.filter((g) => g.id !== group.id))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <div className="admin-card">
+      <h2 className="admin-section-title">Browse groups</h2>
+      <p className="admin-muted" style={{ marginTop: -8 }}>
+        These show up as tabs on the store page ("All" is always there automatically). Tag products into them
+        from each product's editor.
+      </p>
+
+      <form className="admin-new-project" onSubmit={handleCreate}>
+        <input
+          type="text"
+          placeholder="New group name…"
+          value={newTitle}
+          onChange={(e) => setNewTitle(e.target.value)}
+        />
+        <button className="admin-btn admin-btn-primary" type="submit" disabled={creating || !newTitle.trim()}>
+          {creating ? 'Creating…' : '+ New Group'}
+        </button>
+      </form>
+
+      {error && (
+        <div className="admin-error" style={{ margin: '12px 0' }}>
+          {error}
+        </div>
+      )}
+
+      <div className="admin-project-list">
+        {groups.map((group) => (
+          <div className="admin-project-row" key={group.id}>
+            <input
+              type="text"
+              style={{ flex: 1 }}
+              value={renameDrafts[group.id] ?? group.title}
+              onChange={(e) => setRenameDrafts((d) => ({ ...d, [group.id]: e.target.value }))}
+              onBlur={() => handleRename(group)}
+              disabled={busyId === group.id}
+            />
+            <div className="admin-project-row-controls">
+              <button
+                className="admin-btn admin-btn-ghost admin-btn-small admin-btn-danger"
+                onClick={() => handleDelete(group)}
+                disabled={busyId === group.id}
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

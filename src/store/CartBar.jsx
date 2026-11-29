@@ -1,9 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
-
-function formatPrice(cents) {
-  return `£${(cents / 100).toFixed(2)}`
-}
+import { formatPrice, effectivePriceCents } from './Price'
 
 export default function CartBar({ cart, products, onChangeQuantity, storeEnabled }) {
   const [open, setOpen] = useState(false)
@@ -17,7 +14,7 @@ export default function CartBar({ cart, products, onChangeQuantity, storeEnabled
     })
     .filter(Boolean)
 
-  const subtotalCents = lines.reduce((sum, l) => sum + l.product.price_cents * l.quantity, 0)
+  const subtotalCents = lines.reduce((sum, l) => sum + effectivePriceCents(l.product) * l.quantity, 0)
   const itemCount = lines.reduce((sum, l) => sum + l.quantity, 0)
 
   const handleCheckout = async () => {
@@ -61,7 +58,7 @@ export default function CartBar({ cart, products, onChangeQuantity, storeEnabled
             <div className="store-cart-line" key={product.id}>
               <div className="store-cart-line-info">
                 <span className="store-cart-line-title">{product.title}</span>
-                <span className="store-cart-line-price">{formatPrice(product.price_cents * quantity)}</span>
+                <span className="store-cart-line-price">{formatPrice(effectivePriceCents(product) * quantity)}</span>
               </div>
               <div className="store-qty-stepper">
                 <button type="button" onClick={() => onChangeQuantity(product.id, quantity - 1)}>

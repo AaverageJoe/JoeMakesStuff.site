@@ -14,6 +14,10 @@ export default function StoreProductEditor({ productId, onBack }) {
   const [product, setProduct] = useState(null)
   const [form, setForm] = useState(null)
   const [priceInput, setPriceInput] = useState('0.00')
+  const [salePriceInput, setSalePriceInput] = useState('') // '' = no discount
+  const [groups, setGroups] = useState([])
+  const [groupIds, setGroupIds] = useState([])
+  const [initialGroupIds, setInitialGroupIds] = useState([])
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
@@ -23,19 +27,33 @@ export default function StoreProductEditor({ productId, onBack }) {
       setProduct(p)
       setForm(p)
       setPriceInput(centsToPounds(p.price_cents))
+      setSalePriceInput(p.sale_price_cents != null ? centsToPounds(p.sale_price_cents) : '')
+      setGroupIds(p.groupIds || [])
+      setInitialGroupIds(p.groupIds || [])
     })
+    api.getStoreGroups().then(setGroups)
   }, [productId])
 
   if (!form) return <div className="admin-muted">Loading…</div>
 
   const handleChange = (key, value) => setForm((f) => ({ ...f, [key]: value }))
 
+  const toggleGroup = (groupId) => {
+    setGroupIds((prev) => (prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId]))
+  }
+
+  const currentSaleCents = salePriceInput === '' ? null : poundsToCents(salePriceInput)
+  const savedSaleCents = product.sale_price_cents ?? null
+  const groupsChanged = JSON.stringify([...groupIds].sort()) !== JSON.stringify([...initialGroupIds].sort())
+
   const dirty =
     form.title !== product.title ||
     form.description !== product.description ||
     poundsToCents(priceInput) !== product.price_cents ||
+    currentSaleCents !== savedSaleCents ||
     Number(form.stock_quantity) !== product.stock_quantity ||
-    !!form.visible !== !!product.visible
+    !!form.visible !== !!product.visible ||
+    groupsChanged
 
   const handleSave = async () => {
     setSaving(true)
@@ -46,13 +64,23 @@ export default function StoreProductEditor({ productId, onBack }) {
       if (form.title !== product.title) changed.title = form.title
       if (form.description !== product.description) changed.description = form.description
       if (poundsToCents(priceInput) !== product.price_cents) changed.price_cents = poundsToCents(priceInput)
+      if (currentSaleCents !== savedSaleCents) changed.sale_price_cents = currentSaleCents
       if (Number(form.stock_quantity) !== product.stock_quantity) changed.stock_quantity = Number(form.stock_quantity)
       if (!!form.visible !== !!product.visible) changed.visible = form.visible ? 1 : 0
 
-      const updated = await api.updateAdminStoreProduct(productId, changed)
-      setProduct(updated)
-      setForm(updated)
+      let updated = product
+      if (Object.keys(changed).length > 0) {
+        updated = await api.updateAdminStoreProduct(productId, changed)
+      }
+      if (groupsChanged) {
+        await api.setStoreProductGroups(productId, groupIds)
+        setInitialGroupIds(groupIds)
+      }
+
+      setProduct({ ...updated, groupIds })
+      setForm({ ...updated, groupIds })
       setPriceInput(centsToPounds(updated.price_cents))
+      setSalePriceInput(updated.sale_price_cents != null ? centsToPounds(updated.sale_price_cents) : '')
       setStatus('Saved.')
     } catch (err) {
       setError(err.message)
@@ -132,6 +160,18 @@ export default function StoreProductEditor({ productId, onBack }) {
           </label>
 
           <label className="admin-field">
+            <span>Sale price (£) — leave blank for no discount</span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="No discount"
+              value={salePriceInput}
+              onChange={(e) => setSalePriceInput(e.target.value)}
+            />
+          </label>
+
+          <label className="admin-field">
             <span>Stock quantity</span>
             <input
               type="number"
@@ -150,6 +190,24 @@ export default function StoreProductEditor({ productId, onBack }) {
             />
             <span>Visible on the store page</span>
           </label>
+
+          {groups.length > 0 && (
+            <div className="admin-field">
+              <span>Groups</span>
+              <div className="admin-checkbox-list">
+                {groups.map((group) => (
+                  <label className="admin-checkbox-field" key={group.id}>
+                    <input
+                      type="checkbox"
+                      checked={groupIds.includes(group.id)}
+                      onChange={() => toggleGroup(group.id)}
+                    />
+                    <span>{group.title}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="admin-save-row">
             <button className="admin-btn admin-btn-primary" onClick={handleSave} disabled={saving || !dirty}>

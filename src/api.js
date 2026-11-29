@@ -88,6 +88,7 @@ export const api = {
   getStoreStatus: () => request('/store/status'),
   getStoreProducts: () => request('/store/products'),
   getStoreProduct: (id) => request(`/store/products/${id}`),
+  getStoreGroups: () => request('/store/groups'),
   checkoutStore: (items) => request('/store/checkout', { method: 'POST', body: JSON.stringify({ items }) }),
 
   getAdminStoreProducts: () => request('/admin/store/products'),
@@ -102,6 +103,12 @@ export const api = {
   deleteStoreProductGalleryImage: (id, galleryId) =>
     request(`/admin/store/products/${id}/gallery/${galleryId}`, { method: 'DELETE' }),
   getAdminStoreOrders: () => request('/admin/store/orders'),
+  createStoreGroup: (title) => request('/admin/store/groups', { method: 'POST', body: JSON.stringify({ title }) }),
+  updateStoreGroup: (id, title) =>
+    request(`/admin/store/groups/${id}`, { method: 'PUT', body: JSON.stringify({ title }) }),
+  deleteStoreGroup: (id) => request(`/admin/store/groups/${id}`, { method: 'DELETE' }),
+  setStoreProductGroups: (id, groupIds) =>
+    request(`/admin/store/products/${id}/groups`, { method: 'PUT', body: JSON.stringify({ groupIds }) }),
 
   login: (username, password) =>
     request('/login', { method: 'POST', body: JSON.stringify({ username, password }) }),

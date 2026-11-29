@@ -181,6 +181,16 @@
   accent-color: var(--accent);
 }
 
+.admin-checkbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-checkbox-list .admin-checkbox-field {
+  margin-bottom: 0;
+}
+
 .admin-color-row {
   display: flex;
   gap: 10px;

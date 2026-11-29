@@ -18,6 +18,16 @@ export function formatPrice(cents) {
   return `£${(cents / 100).toFixed(2)}`
 }
 
+// The price actually charged — the sale price when one's set and genuinely
+// lower than the regular price, otherwise the regular price. Mirrors
+// src/store/Price.jsx's effectivePriceCents; keep the two in sync.
+function effectivePriceCents(product) {
+  if (product.sale_price_cents != null && product.sale_price_cents < product.price_cents) {
+    return product.sale_price_cents
+  }
+  return product.price_cents
+}
+
 // Re-checks current stock against the DB (never trusts client-submitted
 // prices or quantities) and builds the Stripe line items + a snapshot of
 // each item for the order record. Throws a plain Error with a user-facing
@@ -35,10 +45,11 @@ function buildLineItems(items) {
       throw new Error(`Only ${product.stock_quantity} of "${product.title}" left in stock.`)
     }
 
+    const unitPrice = effectivePriceCents(product)
     lineItems.push({
       price_data: {
         currency: CURRENCY,
-        unit_amount: product.price_cents,
+        unit_amount: unitPrice,
         product_data: {
           name: product.title,
           images: product.showcase_image ? [absoluteUrl(product.showcase_image)] : undefined,
@@ -49,10 +60,10 @@ function buildLineItems(items) {
     orderItems.push({
       productId: product.id,
       title: product.title,
-      unitPriceCents: product.price_cents,
+      unitPriceCents: unitPrice,
       quantity: qty,
     })
-    amountTotal += product.price_cents * qty
+    amountTotal += unitPrice * qty
   }
 
   return { lineItems, orderItems, amountTotal }

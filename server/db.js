@@ -177,6 +177,23 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_store_order_items_order ON store_order_items(order_id);
+
+  -- Admin-named, admin-assigned groups for browsing the store (e.g.
+  -- "Available" / "Out of Stock" to start, but general-purpose — a product
+  -- can belong to any number of groups).
+  CREATE TABLE IF NOT EXISTS store_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS store_product_groups (
+    product_id INTEGER NOT NULL REFERENCES store_products(id) ON DELETE CASCADE,
+    group_id INTEGER NOT NULL REFERENCES store_groups(id) ON DELETE CASCADE,
+    PRIMARY KEY (product_id, group_id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_store_product_groups_group ON store_product_groups(group_id);
 `)
 
 // Migration: `visible` was added after the initial schema — existing
@@ -201,6 +218,21 @@ if (!settingsColumns.some((c) => c.name === 'hero_banner_loop')) {
 }
 if (!settingsColumns.some((c) => c.name === 'hero_banner_opacity')) {
   db.exec(`ALTER TABLE settings ADD COLUMN hero_banner_opacity REAL NOT NULL DEFAULT 0.4`)
+}
+
+// Migration: `sale_price_cents` was added to the store after the initial schema.
+const storeProductColumns = db.prepare(`PRAGMA table_info(store_products)`).all()
+if (!storeProductColumns.some((c) => c.name === 'sale_price_cents')) {
+  db.exec(`ALTER TABLE store_products ADD COLUMN sale_price_cents INTEGER`)
+}
+
+// Seed two starter groups for the store's browse tabs — admin-renameable
+// and extendable from Admin → Store → Groups from here on.
+const storeGroupCount = db.prepare(`SELECT COUNT(*) AS n FROM store_groups`).get()
+if (storeGroupCount.n === 0) {
+  const insertGroup = db.prepare(`INSERT INTO store_groups (title, sort_order) VALUES (?, ?)`)
+  insertGroup.run('Available', 0)
+  insertGroup.run('Out of Stock', 1)
 }
 
 // Bootstrap the single settings row so callers can always UPDATE it.

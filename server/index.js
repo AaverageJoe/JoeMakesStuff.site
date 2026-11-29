@@ -1204,12 +1204,24 @@ app.get('/api/store/status', (req, res) => {
   res.json({ configured: isStripeConfigured() })
 })
 
+const productGroupIdsStmt = db.prepare(`SELECT group_id FROM store_product_groups WHERE product_id = ?`)
+
+app.get('/api/store/groups', (req, res) => {
+  res.json(db.prepare(`SELECT * FROM store_groups ORDER BY sort_order, id`).all())
+})
+
 app.get('/api/store/products', (req, res) => {
   const products = db.prepare(`SELECT * FROM store_products WHERE visible = 1 ORDER BY sort_order, id`).all()
   const galleryStmt = db.prepare(
     `SELECT id, url FROM store_product_gallery WHERE product_id = ? ORDER BY position, id`
   )
-  res.json(products.map((p) => ({ ...p, gallery: galleryStmt.all(p.id) })))
+  res.json(
+    products.map((p) => ({
+      ...p,
+      gallery: galleryStmt.all(p.id),
+      groupIds: productGroupIdsStmt.all(p.id).map((g) => g.group_id),
+    }))
+  )
 })
 
 app.get('/api/store/products/:id', (req, res) => {
@@ -1218,7 +1230,7 @@ app.get('/api/store/products/:id', (req, res) => {
   const gallery = db
     .prepare(`SELECT id, url FROM store_product_gallery WHERE product_id = ? ORDER BY position, id`)
     .all(product.id)
-  res.json({ ...product, gallery })
+  res.json({ ...product, gallery, groupIds: productGroupIdsStmt.all(product.id).map((g) => g.group_id) })
 })
 
 app.post('/api/store/checkout', async (req, res) => {
@@ -1246,7 +1258,7 @@ app.get('/api/admin/store/products/:id', requireAuth, (req, res) => {
   const gallery = db
     .prepare(`SELECT id, url, position FROM store_product_gallery WHERE product_id = ? ORDER BY position, id`)
     .all(product.id)
-  res.json({ ...product, gallery })
+  res.json({ ...product, gallery, groupIds: productGroupIdsStmt.all(product.id).map((g) => g.group_id) })
 })
 
 app.post('/api/admin/store/products', requireAuth, (req, res) => {
@@ -1292,6 +1304,18 @@ app.put('/api/admin/store/products/:id', requireAuth, (req, res) => {
     }
     updates.push('stock_quantity = ?')
     values.push(stock)
+  }
+  if ('sale_price_cents' in body) {
+    if (body.sale_price_cents === null) {
+      updates.push('sale_price_cents = NULL')
+    } else {
+      const salePrice = Number(body.sale_price_cents)
+      if (!Number.isInteger(salePrice) || salePrice < 0) {
+        return res.status(400).json({ error: 'sale_price_cents must be a non-negative integer, or null to clear it' })
+      }
+      updates.push('sale_price_cents = ?')
+      values.push(salePrice)
+    }
   }
   if ('visible' in body) {
     updates.push('visible = ?')
@@ -1389,6 +1413,51 @@ app.get('/api/admin/store/orders', requireAuth, (req, res) => {
   const orders = db.prepare(`SELECT * FROM store_orders ORDER BY id DESC LIMIT 200`).all()
   const itemsStmt = db.prepare(`SELECT * FROM store_order_items WHERE order_id = ?`)
   res.json(orders.map((o) => ({ ...o, items: itemsStmt.all(o.id) })))
+})
+
+// ---- Admin: groups (the storefront's browse tabs) ----
+app.post('/api/admin/store/groups', requireAuth, (req, res) => {
+  const title = (req.body?.title || '').trim()
+  if (!title) return res.status(400).json({ error: 'Title is required' })
+  const { n: nextOrder } = db.prepare(`SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM store_groups`).get()
+  const { lastInsertRowid } = db
+    .prepare(`INSERT INTO store_groups (title, sort_order) VALUES (?, ?)`)
+    .run(title, nextOrder)
+  res.json(db.prepare(`SELECT * FROM store_groups WHERE id = ?`).get(lastInsertRowid))
+})
+
+app.put('/api/admin/store/groups/:id', requireAuth, (req, res) => {
+  const title = (req.body?.title || '').trim()
+  if (!title) return res.status(400).json({ error: 'Title is required' })
+  if (!db.prepare(`SELECT id FROM store_groups WHERE id = ?`).get(req.params.id)) {
+    return res.status(404).json({ error: 'Not found' })
+  }
+  db.prepare(`UPDATE store_groups SET title = ? WHERE id = ?`).run(title, req.params.id)
+  res.json(db.prepare(`SELECT * FROM store_groups WHERE id = ?`).get(req.params.id))
+})
+
+app.delete('/api/admin/store/groups/:id', requireAuth, (req, res) => {
+  db.prepare(`DELETE FROM store_groups WHERE id = ?`).run(req.params.id)
+  res.status(204).end()
+})
+
+// Replaces a product's full set of group memberships in one call — simpler
+// for the admin checkbox-list UI than diffing add/remove one at a time.
+app.put('/api/admin/store/products/:id/groups', requireAuth, (req, res) => {
+  const { id } = req.params
+  if (!db.prepare(`SELECT id FROM store_products WHERE id = ?`).get(id)) {
+    return res.status(404).json({ error: 'Not found' })
+  }
+  const groupIds = Array.isArray(req.body?.groupIds) ? req.body.groupIds.map(Number).filter(Number.isInteger) : []
+
+  const setGroups = db.transaction((productId, ids) => {
+    db.prepare(`DELETE FROM store_product_groups WHERE product_id = ?`).run(productId)
+    const insert = db.prepare(`INSERT OR IGNORE INTO store_product_groups (product_id, group_id) VALUES (?, ?)`)
+    for (const groupId of ids) insert.run(productId, groupId)
+  })
+  setGroups(id, groupIds)
+
+  res.json({ groupIds })
 })
 
 // ---------- Kiosk control ----------

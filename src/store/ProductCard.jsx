@@ -1,9 +1,6 @@
 import { useState } from 'react'
 import { Link } from '../router'
-
-function formatPrice(cents) {
-  return `£${(cents / 100).toFixed(2)}`
-}
+import Price from './Price'
 
 export default function ProductCard({ product, quantityInCart, onAdd, onChangeQuantity }) {
   const [qty, setQty] = useState(1)
@@ -26,7 +23,9 @@ export default function ProductCard({ product, quantityInCart, onAdd, onChangeQu
         <h3 className="store-card-title">
           <Link to={href}>{product.title}</Link>
         </h3>
-        <div className="store-card-price">{formatPrice(product.price_cents)}</div>
+        <div className="store-card-price">
+          <Price product={product} />
+        </div>
         {product.description && <p className="store-card-desc">{product.description}</p>}
 
         {!soldOut && (
