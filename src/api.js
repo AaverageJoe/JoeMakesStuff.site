@@ -61,6 +61,7 @@ export const api = {
     request('/track/event', { method: 'POST', body: JSON.stringify({ type, path }) }).catch(() => {}),
 
   getDashboardStats: () => request('/stats/dashboard'),
+  getAdminOverview: () => request('/admin/overview'),
   getDashboardCrowdIdeas: () => request('/stats/dashboard/crowd-ideas'),
   deleteDashboardCrowdIdea: (id) => request(`/stats/dashboard/crowd-ideas/${id}`, { method: 'DELETE' }),
   hideKiosk: () => request('/kiosk/hide', { method: 'POST' }),

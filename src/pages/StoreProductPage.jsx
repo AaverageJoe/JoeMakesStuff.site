@@ -3,7 +3,7 @@ import { api } from '../api'
 import { Link } from '../router'
 import { useCart } from '../store/useCart'
 import Lightbox from '../components/Lightbox'
-import Price from '../store/Price'
+import Price, { formatPrice } from '../store/Price'
 import CartBar from '../store/CartBar'
 import { fulfillmentLabel } from '../store/fulfillment'
 import '../store/store.css'
@@ -72,6 +72,11 @@ export default function StoreProductPage({ id }) {
   const soldOut = product.stock_quantity <= 0
   const quantityInCart = cart.find((i) => i.productId === product.id)?.quantity || 0
   const maxAddable = Math.max(0, product.stock_quantity - quantityInCart)
+  const productOnlyCents =
+    product.sale_price_cents != null && product.sale_price_cents < product.price_cents
+      ? product.sale_price_cents
+      : product.price_cents
+  const showPostageBreakdown = product.fulfillment_type === 'shippable' && product.postage_cents > 0
 
   const handleAdd = () => {
     add(product.id, qty)
@@ -126,6 +131,11 @@ export default function StoreProductPage({ id }) {
             <div className="store-detail-price">
               <Price product={product} />
             </div>
+            {showPostageBreakdown && (
+              <p className="store-price-breakdown">
+                Product {formatPrice(productOnlyCents)} + Postage {formatPrice(product.postage_cents)}
+              </p>
+            )}
             {fulfillmentLabel(product.fulfillment_type) && (
               <div className="store-fulfillment-tag">{fulfillmentLabel(product.fulfillment_type)}</div>
             )}

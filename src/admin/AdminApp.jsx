@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import Login from './Login'
+import AdminOverview from './AdminOverview'
 import ProjectList from './ProjectList'
 import ProjectEditor from './ProjectEditor'
 import TinyBuildsAdmin from './TinyBuildsAdmin'
@@ -13,6 +14,7 @@ import ChangePassword from './ChangePassword'
 import './admin.css'
 
 const TABS = [
+  { key: 'overview', label: 'Overview' },
   { key: 'projects', label: 'Projects' },
   { key: 'tiny-builds', label: 'Tiny Builds' },
   { key: 'services', label: 'Services' },
@@ -22,12 +24,18 @@ const TABS = [
   { key: 'settings', label: 'Site Settings' },
 ]
 
+// How often to re-check for things needing attention (badge on the Store
+// tab) while the admin is on some other tab entirely — not urgent enough
+// to warrant anything shorter.
+const ALERTS_POLL_MS = 60000
+
 export default function AdminApp() {
   const [authState, setAuthState] = useState('checking') // checking | out | in
   const [username, setUsername] = useState('')
-  const [view, setView] = useState('projects')
+  const [view, setView] = useState('overview')
   const [activeSlug, setActiveSlug] = useState(null)
   const [showPasswordModal, setShowPasswordModal] = useState(false)
+  const [ordersToFulfill, setOrdersToFulfill] = useState(0)
 
   useEffect(() => {
     api
@@ -42,6 +50,19 @@ export default function AdminApp() {
       })
       .catch(() => setAuthState('out'))
   }, [])
+
+  useEffect(() => {
+    if (authState !== 'in') return
+    const checkAlerts = () => {
+      api
+        .getAdminOverview()
+        .then((data) => setOrdersToFulfill(data.store.ordersToFulfill))
+        .catch(() => {})
+    }
+    checkAlerts()
+    const poll = setInterval(checkAlerts, ALERTS_POLL_MS)
+    return () => clearInterval(poll)
+  }, [authState])
 
   const handleLogout = async () => {
     await api.logout()
@@ -84,6 +105,9 @@ export default function AdminApp() {
                 }}
               >
                 {tab.label}
+                {tab.key === 'store' && ordersToFulfill > 0 && (
+                  <span className="admin-tab-badge">{ordersToFulfill}</span>
+                )}
               </button>
             ))}
           </nav>
@@ -100,6 +124,7 @@ export default function AdminApp() {
       </header>
 
       <main className="admin-main">
+        {view === 'overview' && <AdminOverview onGoToStore={() => setView('store')} />}
         {view === 'settings' && <SiteSettings />}
         {view === 'copy' && <SiteCopyAdmin />}
         {view === 'crowd-ideas' && <CrowdIdeasAdmin />}

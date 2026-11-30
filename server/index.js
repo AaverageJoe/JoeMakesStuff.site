@@ -8,7 +8,7 @@ import path from 'path'
 import fs from 'fs'
 import os from 'os'
 import crypto from 'crypto'
-import { execFile } from 'child_process'
+import { execFile, spawn } from 'child_process'
 import { fileURLToPath } from 'url'
 import ffmpeg from 'fluent-ffmpeg'
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg'
@@ -757,6 +757,43 @@ app.post('/api/services/:id/upload', requireAuth, serviceImageUpload.single('fil
   res.json({ url })
 })
 
+// ---------- Admin: master backup ----------
+// Streams db.sqlite + the whole uploads tree as one .tar.gz — deliberately
+// not the .env or session-secret.txt alongside it, since those are
+// credentials, not site data, and shouldn't ride along in a file someone
+// might store or share casually. Uses better-sqlite3's own backup() (the
+// real SQLite backup API) rather than just copying the file, so a
+// concurrent write doesn't ever get caught mid-transaction/in a stale WAL
+// state — the snapshot it produces is always consistent.
+app.get('/api/admin/backup', requireAuth, async (req, res) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jms-backup-'))
+  const tmpDbPath = path.join(tmpDir, 'db.sqlite')
+
+  const cleanup = () => fs.rm(tmpDir, { recursive: true, force: true }, () => {})
+
+  try {
+    await db.backup(tmpDbPath)
+  } catch (err) {
+    cleanup()
+    return res.status(500).json({ error: `Could not snapshot the database: ${err.message}` })
+  }
+
+  const timestamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+  res.setHeader('Content-Type', 'application/gzip')
+  res.setHeader('Content-Disposition', `attachment; filename="joemakesstuff-backup-${timestamp}.tar.gz"`)
+
+  const tar = spawn('tar', ['-czf', '-', '-C', tmpDir, 'db.sqlite', '-C', __dirname, 'uploads'])
+  tar.stdout.pipe(res)
+  tar.stderr.on('data', (chunk) => console.warn('[backup] tar stderr:', chunk.toString()))
+  tar.on('error', (err) => {
+    console.error('[backup] Failed to spawn tar:', err.message)
+    if (!res.headersSent) res.status(500).json({ error: 'Backup failed.' })
+    cleanup()
+  })
+  tar.on('close', cleanup)
+  res.on('close', () => tar.kill())
+})
+
 // ---------- Site settings ----------
 const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
 
@@ -860,7 +897,11 @@ app.post('/api/track/event', (req, res) => {
   res.status(204).end()
 })
 
-app.get('/api/stats/dashboard', (req, res) => {
+// Shared by /api/stats/dashboard (Caddy Basic Auth, rack kiosk) and
+// /api/admin/overview (session auth, inside /admin) — same underlying
+// numbers, two differently-gated ways to reach them depending on who's
+// asking.
+function buildDashboardStats() {
   const totalPageViews = db.prepare(`SELECT COUNT(*) AS n FROM page_views`).get().n
   const uniqueVisitors = db.prepare(`SELECT COUNT(DISTINCT visitor_hash) AS n FROM page_views`).get().n
   const todayViews = db
@@ -901,7 +942,7 @@ app.get('/api/stats/dashboard', (req, res) => {
   const crowdIdeasCount = db.prepare(`SELECT COUNT(*) AS n FROM crowd_ideas`).get().n
   const lastCrowdIdea = db.prepare(`SELECT name, idea, created_at FROM crowd_ideas ORDER BY id DESC LIMIT 1`).get()
 
-  res.json({
+  return {
     uptimeSeconds: Math.floor((Date.now() - SERVER_STARTED_AT) / 1000),
     serverStartedAt: new Date(SERVER_STARTED_AT).toISOString(),
     totalPageViews,
@@ -922,7 +963,11 @@ app.get('/api/stats/dashboard', (req, res) => {
     },
     health: runHealthChecks(),
     performance: getSystemPerformance(),
-  })
+  }
+}
+
+app.get('/api/stats/dashboard', (req, res) => {
+  res.json(buildDashboardStats())
 })
 
 // Full submissions list + delete, for the dashboard's Crowd Ideas modal.
@@ -939,6 +984,38 @@ app.get('/api/stats/dashboard/crowd-ideas', (req, res) => {
 app.delete('/api/stats/dashboard/crowd-ideas/:id', (req, res) => {
   db.prepare(`DELETE FROM crowd_ideas WHERE id = ?`).run(req.params.id)
   res.status(204).end()
+})
+
+// Same numbers as /api/stats/dashboard, reachable by the admin's own
+// session login instead of Caddy's separate Basic Auth — the admin SPA
+// has no way to supply those Basic Auth credentials itself, so it needs
+// its own gate on the same data. Adds store-specific "needs attention"
+// counts the rack dashboard doesn't care about.
+app.get('/api/admin/overview', requireAuth, (req, res) => {
+  const ordersToFulfill = db.prepare(`SELECT COUNT(*) AS n FROM store_orders WHERE status = 'paid'`).get().n
+  const unfulfilledOrders = db
+    .prepare(
+      `SELECT id, customer_name, customer_email, amount_total_cents, created_at
+       FROM store_orders WHERE status = 'paid' ORDER BY id DESC LIMIT 10`
+    )
+    .all()
+  const outOfStockCount = db
+    .prepare(`SELECT COUNT(*) AS n FROM store_products WHERE visible = 1 AND stock_quantity <= 0`)
+    .get().n
+  // contact_messages only exists as leftover state from the since-reverted
+  // contact-form feature — not part of the current schema, so don't assume
+  // it's there.
+  let unreadContactMessages = 0
+  try {
+    unreadContactMessages = db.prepare(`SELECT COUNT(*) AS n FROM contact_messages WHERE read = 0`).get().n
+  } catch {
+    // Table doesn't exist on this install — fine, just means zero.
+  }
+
+  res.json({
+    ...buildDashboardStats(),
+    store: { ordersToFulfill, unfulfilledOrders, outOfStockCount, unreadContactMessages },
+  })
 })
 
 // ---------- Crowd Sourcing Ideas ----------
