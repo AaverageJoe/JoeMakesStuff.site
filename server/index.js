@@ -319,7 +319,7 @@ app.use((req, res, next) => {
 // Stripe webhook needs the raw request body to verify its signature, so
 // this is registered ahead of express.json() and scoped to just this one
 // path — every other route still gets the parsed JSON body as normal.
-app.post('/api/store/webhook', express.raw({ type: 'application/json' }), (req, res) => {
+app.post('/api/store/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
   let event
   try {
     event = constructWebhookEvent(req.body, req.headers['stripe-signature'])
@@ -329,7 +329,14 @@ app.post('/api/store/webhook', express.raw({ type: 'application/json' }), (req, 
   }
 
   if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
-    fulfillCheckoutSession(event.data.object)
+    try {
+      await fulfillCheckoutSession(event.data.object)
+    } catch (err) {
+      // Non-2xx so Stripe retries the delivery rather than silently losing
+      // a paid order's stock decrement / status update.
+      console.warn('[store] Failed to fulfill checkout session:', err.message)
+      return res.status(500).json({ error: err.message })
+    }
   }
 
   res.json({ received: true })
@@ -1516,6 +1523,67 @@ app.put('/api/admin/store/products/:id/groups', requireAuth, (req, res) => {
   setGroups(id, groupIds)
 
   res.json({ groupIds })
+})
+
+// ---- Admin: shipping rates (flat-rate tiers offered at checkout) ----
+app.get('/api/admin/store/shipping-rates', requireAuth, (req, res) => {
+  res.json(db.prepare(`SELECT * FROM store_shipping_rates ORDER BY sort_order, id`).all())
+})
+
+app.post('/api/admin/store/shipping-rates', requireAuth, (req, res) => {
+  const title = (req.body?.title || '').trim()
+  const price = Number(req.body?.price_cents)
+  if (!title) return res.status(400).json({ error: 'Title is required' })
+  if (!Number.isInteger(price) || price < 0) {
+    return res.status(400).json({ error: 'price_cents must be a non-negative integer' })
+  }
+  const { n: nextOrder } = db
+    .prepare(`SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM store_shipping_rates`)
+    .get()
+  const { lastInsertRowid } = db
+    .prepare(`INSERT INTO store_shipping_rates (title, price_cents, sort_order) VALUES (?, ?, ?)`)
+    .run(title, price, nextOrder)
+  res.json(db.prepare(`SELECT * FROM store_shipping_rates WHERE id = ?`).get(lastInsertRowid))
+})
+
+app.put('/api/admin/store/shipping-rates/:id', requireAuth, (req, res) => {
+  const { id } = req.params
+  if (!db.prepare(`SELECT id FROM store_shipping_rates WHERE id = ?`).get(id)) {
+    return res.status(404).json({ error: 'Not found' })
+  }
+
+  const body = req.body || {}
+  const updates = []
+  const values = []
+
+  if ('title' in body) {
+    const title = String(body.title).trim()
+    if (!title) return res.status(400).json({ error: 'Title is required' })
+    updates.push('title = ?')
+    values.push(title)
+  }
+  if ('price_cents' in body) {
+    const price = Number(body.price_cents)
+    if (!Number.isInteger(price) || price < 0) {
+      return res.status(400).json({ error: 'price_cents must be a non-negative integer' })
+    }
+    updates.push('price_cents = ?')
+    values.push(price)
+  }
+  if ('visible' in body) {
+    updates.push('visible = ?')
+    values.push(body.visible ? 1 : 0)
+  }
+  if (updates.length === 0) return res.status(400).json({ error: 'No editable fields provided' })
+
+  values.push(id)
+  db.prepare(`UPDATE store_shipping_rates SET ${updates.join(', ')} WHERE id = ?`).run(...values)
+  res.json(db.prepare(`SELECT * FROM store_shipping_rates WHERE id = ?`).get(id))
+})
+
+app.delete('/api/admin/store/shipping-rates/:id', requireAuth, (req, res) => {
+  db.prepare(`DELETE FROM store_shipping_rates WHERE id = ?`).run(req.params.id)
+  res.status(204).end()
 })
 
 // ---------- Kiosk control ----------

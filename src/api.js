@@ -117,6 +117,13 @@ export const api = {
   setStoreProductGroups: (id, groupIds) =>
     request(`/admin/store/products/${id}/groups`, { method: 'PUT', body: JSON.stringify({ groupIds }) }),
 
+  getAdminStoreShippingRates: () => request('/admin/store/shipping-rates'),
+  createStoreShippingRate: (title, price_cents) =>
+    request('/admin/store/shipping-rates', { method: 'POST', body: JSON.stringify({ title, price_cents }) }),
+  updateStoreShippingRate: (id, fields) =>
+    request(`/admin/store/shipping-rates/${id}`, { method: 'PUT', body: JSON.stringify(fields) }),
+  deleteStoreShippingRate: (id) => request(`/admin/store/shipping-rates/${id}`, { method: 'DELETE' }),
+
   login: (username, password) =>
     request('/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
   logout: () => request('/logout', { method: 'POST' }),

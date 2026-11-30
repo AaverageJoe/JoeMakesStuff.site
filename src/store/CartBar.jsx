@@ -75,6 +75,7 @@ export default function CartBar({ cart, products, onChangeQuantity, storeEnabled
               </div>
             </div>
           ))}
+          <p className="store-cart-notice">Shipping is added as a choice on the checkout page.</p>
           {error && <p className="store-cart-error">{error}</p>}
         </div>
       )}

@@ -197,6 +197,17 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_store_product_groups_group ON store_product_groups(group_id);
+
+  -- Flat-rate shipping options offered at Stripe Checkout — admin sets the
+  -- label and price (e.g. "Royal Mail 1st Class" / £3.95); the customer
+  -- picks one on Stripe's hosted page. No carrier API involved.
+  CREATE TABLE IF NOT EXISTS store_shipping_rates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL DEFAULT '',
+    price_cents INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    visible INTEGER NOT NULL DEFAULT 1
+  );
 `)
 
 // Migration: `visible` was added after the initial schema — existing
@@ -249,6 +260,30 @@ if (storeGroupCount.n === 0) {
   const insertGroup = db.prepare(`INSERT INTO store_groups (title, sort_order, auto_rule) VALUES (?, ?, ?)`)
   insertGroup.run('Available', 0, 'in_stock')
   insertGroup.run('Out of Stock', 1, 'out_of_stock')
+}
+
+// Migration: shipping cost/label were added to store_orders after the
+// initial schema, to record which flat-rate option the customer actually
+// picked at checkout.
+const storeOrderColumns = db.prepare(`PRAGMA table_info(store_orders)`).all()
+if (!storeOrderColumns.some((c) => c.name === 'shipping_cents')) {
+  db.exec(`ALTER TABLE store_orders ADD COLUMN shipping_cents INTEGER`)
+}
+if (!storeOrderColumns.some((c) => c.name === 'shipping_label')) {
+  db.exec(`ALTER TABLE store_orders ADD COLUMN shipping_label TEXT`)
+}
+
+// Seed starter shipping tiers — plain placeholder prices, not real Royal
+// Mail rates, since only the admin knows actual package weight/size.
+// Fully editable from Admin → Store → Shipping from here on.
+const shippingRateCount = db.prepare(`SELECT COUNT(*) AS n FROM store_shipping_rates`).get()
+if (shippingRateCount.n === 0) {
+  const insertRate = db.prepare(
+    `INSERT INTO store_shipping_rates (title, price_cents, sort_order) VALUES (?, ?, ?)`
+  )
+  insertRate.run('Royal Mail 2nd Class', 295, 0)
+  insertRate.run('Royal Mail 1st Class', 395, 1)
+  insertRate.run('Royal Mail Tracked 48', 550, 2)
 }
 
 // Bootstrap the single settings row so callers can always UPDATE it.
