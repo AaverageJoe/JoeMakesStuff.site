@@ -14,13 +14,16 @@ export default function StorePage() {
   const [activeGroupId, setActiveGroupId] = useState(null)
   const [storeEnabled, setStoreEnabled] = useState(false)
   const [loadError, setLoadError] = useState(false)
-  const { cart, add, changeQuantity } = useCart()
+  const { cart, add, changeQuantity, pruneInvalid } = useCart()
   const { copy } = useCopy()
 
   useEffect(() => {
     api
       .getStoreProducts()
-      .then(setProducts)
+      .then((data) => {
+        setProducts(data)
+        pruneInvalid(data.map((p) => p.id))
+      })
       .catch(() => setLoadError(true))
     api.getStoreGroups().then(setGroups).catch(() => {})
     api

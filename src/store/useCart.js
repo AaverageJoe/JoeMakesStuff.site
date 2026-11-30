@@ -40,5 +40,16 @@ export function useCart() {
     })
   }
 
-  return { cart, add, changeQuantity }
+  // A cart item for a product that's since been deleted resolves to nothing
+  // in the UI (filtered out of every list that looks it up against the
+  // current catalogue) — but without this, it silently stays in
+  // localStorage forever, still gets sent on checkout, and keeps failing
+  // with "no longer available" indefinitely with no way to see or remove
+  // it. Called once the real product list loads, so it self-heals rather
+  // than permanently wedging someone's cart.
+  const pruneInvalid = (validProductIds) => {
+    setCart((prev) => prev.filter((i) => validProductIds.includes(i.productId)))
+  }
+
+  return { cart, add, changeQuantity, pruneInvalid }
 }

@@ -17,7 +17,7 @@ export default function StoreProductPage({ id }) {
   const [added, setAdded] = useState(false)
   const [allProducts, setAllProducts] = useState([])
   const [storeEnabled, setStoreEnabled] = useState(false)
-  const { cart, add, changeQuantity } = useCart()
+  const { cart, add, changeQuantity, pruneInvalid } = useCart()
 
   useEffect(() => {
     setProduct(null)
@@ -33,9 +33,17 @@ export default function StoreProductPage({ id }) {
   // The cart bar needs the full catalogue (to resolve titles/prices for
   // whatever's already in the cart, not just the product being viewed) and
   // checkout status — same data StorePage fetches, so the checkout button
-  // works identically here.
+  // works identically here. Also prunes any cart item for a product that's
+  // since been deleted — otherwise it lingers invisibly and keeps failing
+  // checkout with "no longer available" forever.
   useEffect(() => {
-    api.getStoreProducts().then(setAllProducts).catch(() => {})
+    api
+      .getStoreProducts()
+      .then((data) => {
+        setAllProducts(data)
+        pruneInvalid(data.map((p) => p.id))
+      })
+      .catch(() => {})
     api
       .getStoreStatus()
       .then((s) => setStoreEnabled(s.configured))
