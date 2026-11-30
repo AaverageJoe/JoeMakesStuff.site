@@ -4,6 +4,7 @@ import { Link } from '../router'
 import { useCart } from '../store/useCart'
 import Lightbox from '../components/Lightbox'
 import Price from '../store/Price'
+import CartBar from '../store/CartBar'
 import '../store/store.css'
 
 export default function StoreProductPage({ id }) {
@@ -13,6 +14,8 @@ export default function StoreProductPage({ id }) {
   const [lightboxIndex, setLightboxIndex] = useState(null)
   const [qty, setQty] = useState(1)
   const [added, setAdded] = useState(false)
+  const [allProducts, setAllProducts] = useState([])
+  const [storeEnabled, setStoreEnabled] = useState(false)
   const { cart, add, changeQuantity } = useCart()
 
   useEffect(() => {
@@ -25,6 +28,18 @@ export default function StoreProductPage({ id }) {
       .then(setProduct)
       .catch(() => setNotFound(true))
   }, [id])
+
+  // The cart bar needs the full catalogue (to resolve titles/prices for
+  // whatever's already in the cart, not just the product being viewed) and
+  // checkout status — same data StorePage fetches, so the checkout button
+  // works identically here.
+  useEffect(() => {
+    api.getStoreProducts().then(setAllProducts).catch(() => {})
+    api
+      .getStoreStatus()
+      .then((s) => setStoreEnabled(s.configured))
+      .catch(() => setStoreEnabled(false))
+  }, [])
 
   if (notFound) {
     return (
@@ -65,9 +80,14 @@ export default function StoreProductPage({ id }) {
   return (
     <section id="storebeta">
       <div className="container store-container">
-        <Link to="/storebeta" className="store-back-link">
-          ← Back to store
-        </Link>
+        <div className="store-detail-header">
+          <Link to="/storebeta" className="store-back-link">
+            ← Back to store
+          </Link>
+          {allProducts.length > 0 && (
+            <CartBar cart={cart} products={allProducts} onChangeQuantity={changeQuantity} storeEnabled={storeEnabled} />
+          )}
+        </div>
 
         <div className="store-detail">
           <div className="store-detail-gallery">

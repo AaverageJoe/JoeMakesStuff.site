@@ -22,9 +22,15 @@ export default function CartBar({ cart, products, onChangeQuantity, storeEnabled
     setError('')
     try {
       const { url } = await api.checkoutStore(cart)
+      if (!url) throw new Error('No checkout URL came back — try again in a moment.')
       window.location.href = url
     } catch (err) {
-      setError(err.message)
+      console.error('[store] Checkout failed:', err)
+      // Surface the failure by opening the dropdown — a silent, swallowed
+      // error here is exactly what made a real failure (e.g. stock changed
+      // underneath a stale cart) look like the button "did nothing".
+      setOpen(true)
+      setError(err.message || 'Something went wrong starting checkout.')
       setCheckingOut(false)
     }
   }
@@ -51,6 +57,8 @@ export default function CartBar({ cart, products, onChangeQuantity, storeEnabled
       >
         {checkingOut ? 'Redirecting…' : 'Checkout'}
       </button>
+
+      {error && !open && <p className="store-cart-error store-cart-error-bar">{error}</p>}
 
       {open && lines.length > 0 && (
         <div className="store-cart-dropdown">
