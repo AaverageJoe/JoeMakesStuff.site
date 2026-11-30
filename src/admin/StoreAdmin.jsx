@@ -359,28 +359,87 @@ function ProductList({ onSelect }) {
 
 function OrderList() {
   const [orders, setOrders] = useState(null)
+  const [emailConfigured, setEmailConfigured] = useState(false)
   const [busyId, setBusyId] = useState(null)
   const [error, setError] = useState('')
+  const [rowMessages, setRowMessages] = useState({}) // { [orderId]: { type: 'ok'|'error', text } }
+  const [openMessageId, setOpenMessageId] = useState(null)
+  const [messageDrafts, setMessageDrafts] = useState({})
 
   useEffect(() => {
     api
       .getAdminStoreOrders()
       .then(setOrders)
       .catch((err) => setError(err.message))
+    api
+      .getAdminStoreEmailStatus()
+      .then((s) => setEmailConfigured(s.configured))
+      .catch(() => setEmailConfigured(false))
   }, [])
 
   if (error) return <div className="admin-error">{error}</div>
   if (!orders) return <div className="admin-muted">Loading orders…</div>
   if (orders.length === 0) return <p className="admin-muted">No orders yet.</p>
 
+  const setRowMessage = (orderId, type, text) => {
+    setRowMessages((prev) => ({ ...prev, [orderId]: { type, text } }))
+  }
+
   const handleToggleFulfilled = async (order) => {
-    setError('')
+    setRowMessage(order.id, null, '')
     setBusyId(order.id)
     try {
       const updated = await api.setAdminStoreOrderFulfilled(order.id, order.status !== 'fulfilled')
       setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, ...updated } : o)))
     } catch (err) {
-      setError(err.message)
+      setRowMessage(order.id, 'error', err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleNotifyShipped = async (order) => {
+    setRowMessage(order.id, null, '')
+    setBusyId(order.id)
+    try {
+      await api.notifyOrderShipped(order.id)
+      setRowMessage(order.id, 'ok', 'Shipping email sent.')
+    } catch (err) {
+      setRowMessage(order.id, 'error', err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleSendMessage = async (order) => {
+    const message = (messageDrafts[order.id] || '').trim()
+    if (!message) return
+    setRowMessage(order.id, null, '')
+    setBusyId(order.id)
+    try {
+      await api.messageOrderCustomer(order.id, message)
+      setRowMessage(order.id, 'ok', 'Message sent.')
+      setMessageDrafts((d) => ({ ...d, [order.id]: '' }))
+      setOpenMessageId(null)
+    } catch (err) {
+      setRowMessage(order.id, 'error', err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleRefund = async (order) => {
+    if (!window.confirm(`Refund ${formatPrice(order.amount_total_cents)} to ${order.customer_email || 'this customer'}? This can't be undone here.`)) {
+      return
+    }
+    setRowMessage(order.id, null, '')
+    setBusyId(order.id)
+    try {
+      const updated = await api.refundAdminStoreOrder(order.id)
+      setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, ...updated } : o)))
+      setRowMessage(order.id, 'ok', 'Refunded.')
+    } catch (err) {
+      setRowMessage(order.id, 'error', err.message)
     } finally {
       setBusyId(null)
     }
@@ -393,9 +452,16 @@ function OrderList() {
           {error}
         </div>
       )}
+      {!emailConfigured && (
+        <p className="admin-muted" style={{ marginBottom: 16 }}>
+          Order emails aren't set up yet — "Notify shipped" and "Message customer" will show an error until
+          RESEND_API_KEY is added to .env.
+        </p>
+      )}
       {orders.map((o) => {
         const addressLines = formatShippingAddress(o.shipping_address)
-        const canFulfill = o.status === 'paid' || o.status === 'fulfilled'
+        const canManage = o.status === 'paid' || o.status === 'fulfilled'
+        const rowMsg = rowMessages[o.id]
         return (
           <div key={o.id} className="admin-order-row">
             <div className="admin-order-row-head">
@@ -403,16 +469,6 @@ function OrderList() {
               <span className="admin-order-row-name">{o.customer_name || o.customer_email || `Order #${o.id}`}</span>
               <span className="admin-order-row-total">{formatPrice(o.amount_total_cents)}</span>
               <span className="admin-order-row-time">{formatOrderTime(o.created_at)}</span>
-              {canFulfill && (
-                <button
-                  type="button"
-                  className={`admin-btn admin-btn-small ${o.status === 'fulfilled' ? 'admin-btn-ghost' : 'admin-btn-primary'}`}
-                  onClick={() => handleToggleFulfilled(o)}
-                  disabled={busyId === o.id}
-                >
-                  {o.status === 'fulfilled' ? 'Fulfilled ✓' : 'Mark fulfilled'}
-                </button>
-              )}
             </div>
             {o.customer_email && <div className="admin-muted" style={{ fontSize: 13 }}>{o.customer_email}</div>}
             {addressLines && (
@@ -429,6 +485,70 @@ function OrderList() {
                 </span>
               ))}
             </div>
+
+            {canManage && (
+              <div className="admin-order-actions">
+                <button
+                  type="button"
+                  className={`admin-btn admin-btn-small ${o.status === 'fulfilled' ? 'admin-btn-ghost' : 'admin-btn-primary'}`}
+                  onClick={() => handleToggleFulfilled(o)}
+                  disabled={busyId === o.id}
+                >
+                  {o.status === 'fulfilled' ? 'Fulfilled ✓' : 'Mark fulfilled'}
+                </button>
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-ghost admin-btn-small"
+                  onClick={() => handleNotifyShipped(o)}
+                  disabled={busyId === o.id || !o.customer_email}
+                  title={!o.customer_email ? 'No email on file for this order' : undefined}
+                >
+                  Notify shipped
+                </button>
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-ghost admin-btn-small"
+                  onClick={() => setOpenMessageId(openMessageId === o.id ? null : o.id)}
+                  disabled={busyId === o.id || !o.customer_email}
+                  title={!o.customer_email ? 'No email on file for this order' : undefined}
+                >
+                  Message customer
+                </button>
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-ghost admin-btn-small admin-btn-danger"
+                  onClick={() => handleRefund(o)}
+                  disabled={busyId === o.id}
+                >
+                  Refund
+                </button>
+              </div>
+            )}
+
+            {openMessageId === o.id && (
+              <div className="admin-order-message-box">
+                <textarea
+                  rows={3}
+                  placeholder="Message to the customer…"
+                  value={messageDrafts[o.id] || ''}
+                  onChange={(e) => setMessageDrafts((d) => ({ ...d, [o.id]: e.target.value }))}
+                />
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-primary admin-btn-small"
+                  onClick={() => handleSendMessage(o)}
+                  disabled={busyId === o.id || !(messageDrafts[o.id] || '').trim()}
+                >
+                  Send
+                </button>
+              </div>
+            )}
+
+            {rowMsg && (
+              <p className={rowMsg.type === 'error' ? 'admin-error' : 'admin-status-ok'} style={{ margin: '8px 0 0' }}>
+                {rowMsg.text}
+              </p>
+            )}
           </div>
         )
       })}

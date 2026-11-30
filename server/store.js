@@ -164,3 +164,79 @@ export function fulfillCheckoutSession(session) {
     if (item.product_id) decrementStock.run(item.quantity, item.product_id)
   }
 }
+
+// ---------- Admin order actions: email + refund ----------
+export function isEmailConfigured() {
+  return !!process.env.RESEND_API_KEY
+}
+
+// Plain fetch against Resend's API, same approach as the (since-reverted)
+// contact form integration — no SDK needed for a single call type. Stays
+// inactive with a clear error until RESEND_API_KEY is set, same
+// graceful-degradation pattern as Stripe above.
+async function sendOrderEmail({ to, subject, text }) {
+  if (!isEmailConfigured()) {
+    throw new Error('Email is not set up yet — add RESEND_API_KEY in .env to enable this.')
+  }
+  const fromEmail = process.env.STORE_FROM_EMAIL || 'onboarding@resend.dev'
+  const resp = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ from: fromEmail, to, subject, text }),
+  })
+  if (!resp.ok) {
+    const body = await resp.text().catch(() => '')
+    throw new Error(`Failed to send email (${resp.status}): ${body}`)
+  }
+}
+
+function requireOrderWithEmail(orderId) {
+  const order = db.prepare(`SELECT * FROM store_orders WHERE id = ?`).get(orderId)
+  if (!order) throw new Error('Order not found.')
+  if (!order.customer_email) throw new Error('This order has no customer email on file.')
+  return order
+}
+
+export async function sendShippingNotification(orderId) {
+  const order = requireOrderWithEmail(orderId)
+  const items = db.prepare(`SELECT * FROM store_order_items WHERE order_id = ?`).all(orderId)
+  const itemLines = items.map((i) => `${i.quantity}x ${i.title}`).join('\n')
+  await sendOrderEmail({
+    to: order.customer_email,
+    subject: 'Your order is on its way!',
+    text: `Hi ${order.customer_name || 'there'},\n\nGood news — your order is on its way:\n\n${itemLines}\n\nThanks for your order!`,
+  })
+}
+
+export async function sendCustomerMessage(orderId, message) {
+  const order = requireOrderWithEmail(orderId)
+  await sendOrderEmail({
+    to: order.customer_email,
+    subject: 'A message about your order',
+    text: message,
+  })
+}
+
+// Full refund only — if a partial refund is ever needed, it's a quick job
+// directly in the Stripe dashboard rather than extra UI for a rare case.
+// Deliberately does not restore stock_quantity: a refund doesn't always
+// mean the item physically comes back (goodwill refund, damaged item), so
+// restocking is left as a manual decision in the product editor.
+export async function refundOrder(orderId) {
+  const stripe = getStripe()
+  if (!stripe) throw new Error('Store payments are not configured.')
+
+  const order = db.prepare(`SELECT * FROM store_orders WHERE id = ?`).get(orderId)
+  if (!order) throw new Error('Order not found.')
+  if (order.status === 'refunded') throw new Error('This order has already been refunded.')
+  if (order.status !== 'paid' && order.status !== 'fulfilled') {
+    throw new Error('Only a paid order can be refunded.')
+  }
+  if (!order.stripe_payment_intent) throw new Error('No payment on file to refund for this order.')
+
+  await stripe.refunds.create({ payment_intent: order.stripe_payment_intent })
+  db.prepare(`UPDATE store_orders SET status = 'refunded', updated_at = datetime('now') WHERE id = ?`).run(orderId)
+}

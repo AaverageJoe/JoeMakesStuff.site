@@ -22,6 +22,10 @@ import {
   createCheckoutSession,
   constructWebhookEvent,
   fulfillCheckoutSession,
+  isEmailConfigured,
+  sendShippingNotification,
+  sendCustomerMessage,
+  refundOrder,
 } from './store.js'
 
 ffmpeg.setFfmpegPath(ffmpegInstaller.path)
@@ -1433,6 +1437,40 @@ app.put('/api/admin/store/orders/:id', requireAuth, (req, res) => {
 
   const items = db.prepare(`SELECT * FROM store_order_items WHERE order_id = ?`).all(id)
   res.json({ ...db.prepare(`SELECT * FROM store_orders WHERE id = ?`).get(id), items })
+})
+
+app.get('/api/admin/store/email-status', requireAuth, (req, res) => {
+  res.json({ configured: isEmailConfigured() })
+})
+
+app.post('/api/admin/store/orders/:id/notify-shipped', requireAuth, async (req, res) => {
+  try {
+    await sendShippingNotification(req.params.id)
+    res.status(204).end()
+  } catch (err) {
+    res.status(400).json({ error: err.message })
+  }
+})
+
+app.post('/api/admin/store/orders/:id/message', requireAuth, async (req, res) => {
+  const message = (req.body?.message || '').trim()
+  if (!message) return res.status(400).json({ error: 'Message is required.' })
+  try {
+    await sendCustomerMessage(req.params.id, message)
+    res.status(204).end()
+  } catch (err) {
+    res.status(400).json({ error: err.message })
+  }
+})
+
+app.post('/api/admin/store/orders/:id/refund', requireAuth, async (req, res) => {
+  try {
+    await refundOrder(req.params.id)
+    const items = db.prepare(`SELECT * FROM store_order_items WHERE order_id = ?`).all(req.params.id)
+    res.json({ ...db.prepare(`SELECT * FROM store_orders WHERE id = ?`).get(req.params.id), items })
+  } catch (err) {
+    res.status(400).json({ error: err.message })
+  }
 })
 
 // ---- Admin: groups (the storefront's browse tabs) ----

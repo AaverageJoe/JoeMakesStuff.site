@@ -105,6 +105,11 @@ export const api = {
   getAdminStoreOrders: () => request('/admin/store/orders'),
   setAdminStoreOrderFulfilled: (id, fulfilled) =>
     request(`/admin/store/orders/${id}`, { method: 'PUT', body: JSON.stringify({ fulfilled }) }),
+  getAdminStoreEmailStatus: () => request('/admin/store/email-status'),
+  notifyOrderShipped: (id) => request(`/admin/store/orders/${id}/notify-shipped`, { method: 'POST' }),
+  messageOrderCustomer: (id, message) =>
+    request(`/admin/store/orders/${id}/message`, { method: 'POST', body: JSON.stringify({ message }) }),
+  refundAdminStoreOrder: (id) => request(`/admin/store/orders/${id}/refund`, { method: 'POST' }),
   createStoreGroup: (title) => request('/admin/store/groups', { method: 'POST', body: JSON.stringify({ title }) }),
   updateStoreGroup: (id, title) =>
     request(`/admin/store/groups/${id}`, { method: 'PUT', body: JSON.stringify({ title }) }),
