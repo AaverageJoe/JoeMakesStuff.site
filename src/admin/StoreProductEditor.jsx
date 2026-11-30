@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 
+const FULFILLMENT_OPTIONS = [
+  { value: 'shippable', label: 'Shippable — postage added to the price' },
+  { value: 'digital', label: 'Digital good — no postage, no address' },
+  { value: 'collection', label: 'Collection only — no postage, no address' },
+  { value: 'courier', label: "Customer arranges courier — no postage, address still collected" },
+]
+
 function centsToPounds(cents) {
   return (Number(cents || 0) / 100).toFixed(2)
 }
@@ -15,6 +22,7 @@ export default function StoreProductEditor({ productId, onBack }) {
   const [form, setForm] = useState(null)
   const [priceInput, setPriceInput] = useState('0.00')
   const [salePriceInput, setSalePriceInput] = useState('') // '' = no discount
+  const [postageInput, setPostageInput] = useState('0.00')
   const [groups, setGroups] = useState([])
   const [groupIds, setGroupIds] = useState([])
   const [initialGroupIds, setInitialGroupIds] = useState([])
@@ -28,6 +36,7 @@ export default function StoreProductEditor({ productId, onBack }) {
       setForm(p)
       setPriceInput(centsToPounds(p.price_cents))
       setSalePriceInput(p.sale_price_cents != null ? centsToPounds(p.sale_price_cents) : '')
+      setPostageInput(centsToPounds(p.postage_cents))
       setGroupIds(p.groupIds || [])
       setInitialGroupIds(p.groupIds || [])
     })
@@ -51,6 +60,8 @@ export default function StoreProductEditor({ productId, onBack }) {
     form.description !== product.description ||
     poundsToCents(priceInput) !== product.price_cents ||
     currentSaleCents !== savedSaleCents ||
+    poundsToCents(postageInput) !== product.postage_cents ||
+    form.fulfillment_type !== product.fulfillment_type ||
     Number(form.stock_quantity) !== product.stock_quantity ||
     !!form.visible !== !!product.visible ||
     groupsChanged
@@ -65,6 +76,8 @@ export default function StoreProductEditor({ productId, onBack }) {
       if (form.description !== product.description) changed.description = form.description
       if (poundsToCents(priceInput) !== product.price_cents) changed.price_cents = poundsToCents(priceInput)
       if (currentSaleCents !== savedSaleCents) changed.sale_price_cents = currentSaleCents
+      if (poundsToCents(postageInput) !== product.postage_cents) changed.postage_cents = poundsToCents(postageInput)
+      if (form.fulfillment_type !== product.fulfillment_type) changed.fulfillment_type = form.fulfillment_type
       if (Number(form.stock_quantity) !== product.stock_quantity) changed.stock_quantity = Number(form.stock_quantity)
       if (!!form.visible !== !!product.visible) changed.visible = form.visible ? 1 : 0
 
@@ -81,6 +94,7 @@ export default function StoreProductEditor({ productId, onBack }) {
       setForm({ ...updated, groupIds })
       setPriceInput(centsToPounds(updated.price_cents))
       setSalePriceInput(updated.sale_price_cents != null ? centsToPounds(updated.sale_price_cents) : '')
+      setPostageInput(centsToPounds(updated.postage_cents))
       setStatus('Saved.')
     } catch (err) {
       setError(err.message)
@@ -170,6 +184,30 @@ export default function StoreProductEditor({ productId, onBack }) {
               onChange={(e) => setSalePriceInput(e.target.value)}
             />
           </label>
+
+          <label className="admin-field">
+            <span>Fulfillment</span>
+            <select value={form.fulfillment_type} onChange={(e) => handleChange('fulfillment_type', e.target.value)}>
+              {FULFILLMENT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {form.fulfillment_type === 'shippable' && (
+            <label className="admin-field">
+              <span>Postage (£) — added straight into the price shown everywhere</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={postageInput}
+                onChange={(e) => setPostageInput(e.target.value)}
+              />
+            </label>
+          )}
 
           <label className="admin-field">
             <span>Stock quantity</span>

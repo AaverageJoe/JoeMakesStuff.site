@@ -197,17 +197,6 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_store_product_groups_group ON store_product_groups(group_id);
-
-  -- Flat-rate shipping options offered at Stripe Checkout — admin sets the
-  -- label and price (e.g. "Royal Mail 1st Class" / £3.95); the customer
-  -- picks one on Stripe's hosted page. No carrier API involved.
-  CREATE TABLE IF NOT EXISTS store_shipping_rates (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL DEFAULT '',
-    price_cents INTEGER NOT NULL DEFAULT 0,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    visible INTEGER NOT NULL DEFAULT 1
-  );
 `)
 
 // Migration: `visible` was added after the initial schema — existing
@@ -262,28 +251,23 @@ if (storeGroupCount.n === 0) {
   insertGroup.run('Out of Stock', 1, 'out_of_stock')
 }
 
-// Migration: shipping cost/label were added to store_orders after the
-// initial schema, to record which flat-rate option the customer actually
-// picked at checkout.
-const storeOrderColumns = db.prepare(`PRAGMA table_info(store_orders)`).all()
-if (!storeOrderColumns.some((c) => c.name === 'shipping_cents')) {
-  db.exec(`ALTER TABLE store_orders ADD COLUMN shipping_cents INTEGER`)
+// Migration: postage + fulfillment type were added to store_products after
+// the initial schema, replacing the old shared shipping-tier picker at
+// checkout (store_shipping_rates — table left in place, just unused now)
+// with per-product, all-in pricing. fulfillment_type governs whether
+// postage/address collection apply at all:
+//   shippable  — postage_cents folded into the displayed/charged price,
+//                shipping address collected.
+//   digital    — no postage, no address (nothing to post).
+//   collection — no postage, no address (picked up in person).
+//   courier    — no postage charged by the store, but address still
+//                collected so the customer's own courier knows where to
+//                collect from.
+if (!storeProductColumns.some((c) => c.name === 'postage_cents')) {
+  db.exec(`ALTER TABLE store_products ADD COLUMN postage_cents INTEGER NOT NULL DEFAULT 0`)
 }
-if (!storeOrderColumns.some((c) => c.name === 'shipping_label')) {
-  db.exec(`ALTER TABLE store_orders ADD COLUMN shipping_label TEXT`)
-}
-
-// Seed starter shipping tiers — plain placeholder prices, not real Royal
-// Mail rates, since only the admin knows actual package weight/size.
-// Fully editable from Admin → Store → Shipping from here on.
-const shippingRateCount = db.prepare(`SELECT COUNT(*) AS n FROM store_shipping_rates`).get()
-if (shippingRateCount.n === 0) {
-  const insertRate = db.prepare(
-    `INSERT INTO store_shipping_rates (title, price_cents, sort_order) VALUES (?, ?, ?)`
-  )
-  insertRate.run('Royal Mail 2nd Class', 295, 0)
-  insertRate.run('Royal Mail 1st Class', 395, 1)
-  insertRate.run('Royal Mail Tracked 48', 550, 2)
+if (!storeProductColumns.some((c) => c.name === 'fulfillment_type')) {
+  db.exec(`ALTER TABLE store_products ADD COLUMN fulfillment_type TEXT NOT NULL DEFAULT 'shippable'`)
 }
 
 // Bootstrap the single settings row so callers can always UPDATE it.

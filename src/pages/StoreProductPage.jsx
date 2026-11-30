@@ -5,6 +5,7 @@ import { useCart } from '../store/useCart'
 import Lightbox from '../components/Lightbox'
 import Price from '../store/Price'
 import CartBar from '../store/CartBar'
+import { fulfillmentLabel } from '../store/fulfillment'
 import '../store/store.css'
 
 export default function StoreProductPage({ id }) {
@@ -125,6 +126,9 @@ export default function StoreProductPage({ id }) {
             <div className="store-detail-price">
               <Price product={product} />
             </div>
+            {fulfillmentLabel(product.fulfillment_type) && (
+              <div className="store-fulfillment-tag">{fulfillmentLabel(product.fulfillment_type)}</div>
+            )}
             {product.description && <p className="store-detail-desc">{product.description}</p>}
 
             {soldOut ? (

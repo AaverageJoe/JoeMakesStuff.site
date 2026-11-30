@@ -19,13 +19,26 @@ export function formatPrice(cents) {
 }
 
 // The price actually charged — the sale price when one's set and genuinely
-// lower than the regular price, otherwise the regular price. Mirrors
+// lower than the regular price, otherwise the regular price, plus postage
+// when the product is a shippable one (postage is folded straight into the
+// price rather than charged as a separate checkout line, so what's shown
+// on the storefront is exactly what's charged). Mirrors
 // src/store/Price.jsx's effectivePriceCents; keep the two in sync.
 function effectivePriceCents(product) {
-  if (product.sale_price_cents != null && product.sale_price_cents < product.price_cents) {
-    return product.sale_price_cents
-  }
-  return product.price_cents
+  const base =
+    product.sale_price_cents != null && product.sale_price_cents < product.price_cents
+      ? product.sale_price_cents
+      : product.price_cents
+  const postage = product.fulfillment_type === 'shippable' ? product.postage_cents || 0 : 0
+  return base + postage
+}
+
+// A shipping address is only worth collecting if something in the cart
+// actually needs posting (by us) or collecting (by the customer's own
+// courier) — a cart of purely digital or in-person-collection items needs
+// neither, and skipping it is one less thing to fill in at checkout.
+function needsShippingAddress(product) {
+  return product.fulfillment_type === 'shippable' || product.fulfillment_type === 'courier'
 }
 
 // Re-checks current stock against the DB (never trusts client-submitted
@@ -36,6 +49,7 @@ function buildLineItems(items) {
   const lineItems = []
   const orderItems = []
   let amountTotal = 0
+  let requiresAddress = false
 
   for (const { productId, quantity } of items) {
     const qty = Math.max(1, Math.min(50, Math.floor(Number(quantity) || 0)))
@@ -44,6 +58,7 @@ function buildLineItems(items) {
     if (product.stock_quantity < qty) {
       throw new Error(`Only ${product.stock_quantity} of "${product.title}" left in stock.`)
     }
+    if (needsShippingAddress(product)) requiresAddress = true
 
     const unitPrice = effectivePriceCents(product)
     lineItems.push({
@@ -66,7 +81,7 @@ function buildLineItems(items) {
     amountTotal += unitPrice * qty
   }
 
-  return { lineItems, orderItems, amountTotal }
+  return { lineItems, orderItems, amountTotal, requiresAddress }
 }
 
 function absoluteUrl(path) {
@@ -87,7 +102,7 @@ export async function createCheckoutSession({ items, successUrl, cancelUrl }) {
   if (!stripe) throw new Error('Store payments are not configured yet.')
   if (!Array.isArray(items) || items.length === 0) throw new Error('Your cart is empty.')
 
-  const { lineItems, orderItems, amountTotal } = buildLineItems(items)
+  const { lineItems, orderItems, amountTotal, requiresAddress } = buildLineItems(items)
 
   const insertOrder = db.prepare(
     `INSERT INTO store_orders (status, amount_total_cents) VALUES ('pending', ?)`
@@ -101,29 +116,15 @@ export async function createCheckoutSession({ items, successUrl, cancelUrl }) {
     insertItem.run(orderId, item.productId, item.title, item.unitPriceCents, item.quantity)
   }
 
-  // Flat-rate tiers, admin-managed from Admin → Store → Shipping — shown as
-  // a radio choice on Stripe's own hosted page, not built as a custom form
-  // on this site. amount_total_cents above is just the product subtotal;
-  // it gets corrected to the real grand total (products + whichever
-  // shipping tier they pick) once the webhook confirms payment.
-  const shippingRates = db
-    .prepare(`SELECT * FROM store_shipping_rates WHERE visible = 1 ORDER BY sort_order, id`)
-    .all()
-  const shippingOptions = shippingRates.map((rate) => ({
-    shipping_rate_data: {
-      type: 'fixed_amount',
-      fixed_amount: { amount: rate.price_cents, currency: CURRENCY },
-      display_name: rate.title,
-    },
-  }))
-
+  // Postage (where it applies) is already folded into each line item's
+  // unit_amount above, so there's no separate shipping choice here — just
+  // an address to collect when the cart actually needs one.
   const session = await stripe.checkout.sessions.create({
     mode: 'payment',
     line_items: lineItems,
     success_url: successUrl,
     cancel_url: cancelUrl,
-    shipping_address_collection: { allowed_countries: ['GB', 'US', 'CA', 'AU', 'IE'] },
-    shipping_options: shippingOptions.length > 0 ? shippingOptions : undefined,
+    shipping_address_collection: requiresAddress ? { allowed_countries: ['GB', 'US', 'CA', 'AU', 'IE'] } : undefined,
     metadata: { order_id: String(orderId) },
   })
 
@@ -145,7 +146,7 @@ export function constructWebhookEvent(rawBody, signature) {
 
 // Idempotent on purpose — Stripe retries webhook deliveries, and this may
 // run more than once for the same session.
-export async function fulfillCheckoutSession(session) {
+export function fulfillCheckoutSession(session) {
   const order = db.prepare(`SELECT * FROM store_orders WHERE stripe_session_id = ?`).get(session.id)
   if (!order) {
     console.warn(`[store] Webhook for unknown session ${session.id}`)
@@ -159,26 +160,10 @@ export async function fulfillCheckoutSession(session) {
       ? JSON.stringify({ name: session.customer_details.name, address: session.customer_details.address })
       : null
 
-  // The tier the customer actually picked — Checkout only tells us the ID
-  // of the (session-scoped) rate it auto-created from our shipping_rate_data,
-  // so look it up for a human-readable label rather than storing just an ID.
-  let shippingLabel = null
-  const shippingRateId = session.shipping_cost?.shipping_rate
-  if (shippingRateId) {
-    try {
-      const stripe = getStripe()
-      const rate = await stripe.shippingRates.retrieve(shippingRateId)
-      shippingLabel = rate.display_name
-    } catch (err) {
-      console.warn('[store] Could not look up shipping rate details:', err.message)
-    }
-  }
-
   const updateOrder = db.prepare(
     `UPDATE store_orders
      SET status = 'paid', stripe_payment_intent = ?, customer_name = ?, customer_email = ?,
-         shipping_address = ?, amount_total_cents = ?, shipping_cents = ?, shipping_label = ?,
-         updated_at = datetime('now')
+         shipping_address = ?, amount_total_cents = ?, updated_at = datetime('now')
      WHERE id = ?`
   )
   updateOrder.run(
@@ -187,8 +172,6 @@ export async function fulfillCheckoutSession(session) {
     session.customer_details?.email || null,
     shippingAddress,
     session.amount_total ?? order.amount_total_cents,
-    session.shipping_cost?.amount_total ?? null,
-    shippingLabel,
     order.id
   )
 

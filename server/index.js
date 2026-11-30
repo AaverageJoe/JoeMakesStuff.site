@@ -1211,6 +1211,8 @@ app.post(
 // ---------- JMS Store (beta) ----------
 // Deliberately not linked from the public nav — reachable only by visiting
 // /storebeta directly. See seo.js for the matching noindex/sitemap exclusion.
+const STORE_FULFILLMENT_TYPES = ['shippable', 'digital', 'collection', 'courier']
+
 app.get('/api/store/status', (req, res) => {
   res.json({ configured: isStripeConfigured() })
 })
@@ -1327,6 +1329,21 @@ app.put('/api/admin/store/products/:id', requireAuth, (req, res) => {
       updates.push('sale_price_cents = ?')
       values.push(salePrice)
     }
+  }
+  if ('postage_cents' in body) {
+    const postage = Number(body.postage_cents)
+    if (!Number.isInteger(postage) || postage < 0) {
+      return res.status(400).json({ error: 'postage_cents must be a non-negative integer' })
+    }
+    updates.push('postage_cents = ?')
+    values.push(postage)
+  }
+  if ('fulfillment_type' in body) {
+    if (!STORE_FULFILLMENT_TYPES.includes(body.fulfillment_type)) {
+      return res.status(400).json({ error: `fulfillment_type must be one of: ${STORE_FULFILLMENT_TYPES.join(', ')}` })
+    }
+    updates.push('fulfillment_type = ?')
+    values.push(body.fulfillment_type)
   }
   if ('visible' in body) {
     updates.push('visible = ?')
@@ -1523,67 +1540,6 @@ app.put('/api/admin/store/products/:id/groups', requireAuth, (req, res) => {
   setGroups(id, groupIds)
 
   res.json({ groupIds })
-})
-
-// ---- Admin: shipping rates (flat-rate tiers offered at checkout) ----
-app.get('/api/admin/store/shipping-rates', requireAuth, (req, res) => {
-  res.json(db.prepare(`SELECT * FROM store_shipping_rates ORDER BY sort_order, id`).all())
-})
-
-app.post('/api/admin/store/shipping-rates', requireAuth, (req, res) => {
-  const title = (req.body?.title || '').trim()
-  const price = Number(req.body?.price_cents)
-  if (!title) return res.status(400).json({ error: 'Title is required' })
-  if (!Number.isInteger(price) || price < 0) {
-    return res.status(400).json({ error: 'price_cents must be a non-negative integer' })
-  }
-  const { n: nextOrder } = db
-    .prepare(`SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM store_shipping_rates`)
-    .get()
-  const { lastInsertRowid } = db
-    .prepare(`INSERT INTO store_shipping_rates (title, price_cents, sort_order) VALUES (?, ?, ?)`)
-    .run(title, price, nextOrder)
-  res.json(db.prepare(`SELECT * FROM store_shipping_rates WHERE id = ?`).get(lastInsertRowid))
-})
-
-app.put('/api/admin/store/shipping-rates/:id', requireAuth, (req, res) => {
-  const { id } = req.params
-  if (!db.prepare(`SELECT id FROM store_shipping_rates WHERE id = ?`).get(id)) {
-    return res.status(404).json({ error: 'Not found' })
-  }
-
-  const body = req.body || {}
-  const updates = []
-  const values = []
-
-  if ('title' in body) {
-    const title = String(body.title).trim()
-    if (!title) return res.status(400).json({ error: 'Title is required' })
-    updates.push('title = ?')
-    values.push(title)
-  }
-  if ('price_cents' in body) {
-    const price = Number(body.price_cents)
-    if (!Number.isInteger(price) || price < 0) {
-      return res.status(400).json({ error: 'price_cents must be a non-negative integer' })
-    }
-    updates.push('price_cents = ?')
-    values.push(price)
-  }
-  if ('visible' in body) {
-    updates.push('visible = ?')
-    values.push(body.visible ? 1 : 0)
-  }
-  if (updates.length === 0) return res.status(400).json({ error: 'No editable fields provided' })
-
-  values.push(id)
-  db.prepare(`UPDATE store_shipping_rates SET ${updates.join(', ')} WHERE id = ?`).run(...values)
-  res.json(db.prepare(`SELECT * FROM store_shipping_rates WHERE id = ?`).get(id))
-})
-
-app.delete('/api/admin/store/shipping-rates/:id', requireAuth, (req, res) => {
-  db.prepare(`DELETE FROM store_shipping_rates WHERE id = ?`).run(req.params.id)
-  res.status(204).end()
 })
 
 // ---------- Kiosk control ----------

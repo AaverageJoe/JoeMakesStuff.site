@@ -54,9 +54,6 @@ export default function StoreAdmin() {
           <button className={`admin-tab ${view === 'groups' ? 'active' : ''}`} onClick={() => setView('groups')}>
             Groups
           </button>
-          <button className={`admin-tab ${view === 'shipping' ? 'active' : ''}`} onClick={() => setView('shipping')}>
-            Shipping
-          </button>
           <button className={`admin-tab ${view === 'settings' ? 'active' : ''}`} onClick={() => setView('settings')}>
             Settings
           </button>
@@ -66,188 +63,7 @@ export default function StoreAdmin() {
       {view === 'products' && <ProductList onSelect={setActiveId} />}
       {view === 'orders' && <OrderList />}
       {view === 'groups' && <GroupList />}
-      {view === 'shipping' && <ShippingRateList />}
       {view === 'settings' && <StoreSettings />}
-    </div>
-  )
-}
-
-function centsToPounds(cents) {
-  return (Number(cents || 0) / 100).toFixed(2)
-}
-
-function poundsToCents(pounds) {
-  const n = Number(pounds)
-  return Number.isFinite(n) ? Math.round(n * 100) : 0
-}
-
-function ShippingRateList() {
-  const [rates, setRates] = useState(null)
-  const [newTitle, setNewTitle] = useState('')
-  const [newPrice, setNewPrice] = useState('')
-  const [creating, setCreating] = useState(false)
-  const [busyId, setBusyId] = useState(null)
-  const [drafts, setDrafts] = useState({}) // { [id]: { title, price } }
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    api.getAdminStoreShippingRates().then(setRates)
-  }, [])
-
-  if (!rates) return <div className="admin-muted">Loading shipping rates…</div>
-
-  const handleCreate = async (e) => {
-    e.preventDefault()
-    if (!newTitle.trim() || newPrice === '') return
-    setError('')
-    setCreating(true)
-    try {
-      const created = await api.createStoreShippingRate(newTitle.trim(), poundsToCents(newPrice))
-      setRates((prev) => [...prev, created])
-      setNewTitle('')
-      setNewPrice('')
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setCreating(false)
-    }
-  }
-
-  const handleSave = async (rate) => {
-    const draft = drafts[rate.id]
-    if (!draft) return
-    const title = (draft.title ?? rate.title).trim()
-    const priceCents = poundsToCents(draft.price ?? centsToPounds(rate.price_cents))
-    if (!title) return
-    setError('')
-    setBusyId(rate.id)
-    try {
-      const updated = await api.updateStoreShippingRate(rate.id, { title, price_cents: priceCents })
-      setRates((prev) => prev.map((r) => (r.id === rate.id ? updated : r)))
-      setDrafts((d) => ({ ...d, [rate.id]: undefined }))
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  const toggleVisible = async (rate) => {
-    setError('')
-    setBusyId(rate.id)
-    try {
-      const updated = await api.updateStoreShippingRate(rate.id, { visible: rate.visible ? 0 : 1 })
-      setRates((prev) => prev.map((r) => (r.id === rate.id ? updated : r)))
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  const handleDelete = async (rate) => {
-    if (!window.confirm(`Delete "${rate.title}"?`)) return
-    setError('')
-    setBusyId(rate.id)
-    try {
-      await api.deleteStoreShippingRate(rate.id)
-      setRates((prev) => prev.filter((r) => r.id !== rate.id))
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  return (
-    <div className="admin-card">
-      <h2 className="admin-section-title">Shipping rates</h2>
-      <p className="admin-muted" style={{ marginTop: -8 }}>
-        Flat-rate tiers shown as a choice on Stripe's checkout page — these are plain placeholder prices to
-        start, not real Royal Mail rates, since only you know actual package weight/size. Edit them anytime.
-      </p>
-
-      <form
-        className="admin-new-project"
-        onSubmit={handleCreate}
-        style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}
-      >
-        <input type="text" placeholder="Name…" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
-        <input
-          type="number"
-          min="0"
-          step="0.01"
-          placeholder="£0.00"
-          style={{ width: 100 }}
-          value={newPrice}
-          onChange={(e) => setNewPrice(e.target.value)}
-        />
-        <button
-          className="admin-btn admin-btn-primary"
-          type="submit"
-          disabled={creating || !newTitle.trim() || newPrice === ''}
-        >
-          {creating ? 'Adding…' : '+ Add Rate'}
-        </button>
-      </form>
-
-      {error && (
-        <div className="admin-error" style={{ margin: '12px 0' }}>
-          {error}
-        </div>
-      )}
-
-      <div className="admin-project-list">
-        {rates.map((rate) => {
-          const draft = drafts[rate.id]
-          const dirty = draft != null
-          return (
-            <div className={`admin-project-row ${rate.visible ? '' : 'is-hidden'}`} key={rate.id}>
-              <input
-                type="text"
-                style={{ flex: 1 }}
-                value={draft?.title ?? rate.title}
-                onChange={(e) => setDrafts((d) => ({ ...d, [rate.id]: { ...d[rate.id], title: e.target.value } }))}
-                disabled={busyId === rate.id}
-              />
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                style={{ width: 90 }}
-                value={draft?.price ?? centsToPounds(rate.price_cents)}
-                onChange={(e) => setDrafts((d) => ({ ...d, [rate.id]: { ...d[rate.id], price: e.target.value } }))}
-                disabled={busyId === rate.id}
-              />
-              <div className="admin-project-row-controls">
-                {dirty && (
-                  <button
-                    className="admin-btn admin-btn-primary admin-btn-small"
-                    onClick={() => handleSave(rate)}
-                    disabled={busyId === rate.id}
-                  >
-                    Save
-                  </button>
-                )}
-                <button
-                  className="admin-btn admin-btn-ghost admin-btn-small"
-                  onClick={() => toggleVisible(rate)}
-                  disabled={busyId === rate.id}
-                >
-                  {rate.visible ? 'Hide' : 'Show'}
-                </button>
-                <button
-                  className="admin-btn admin-btn-ghost admin-btn-small admin-btn-danger"
-                  onClick={() => handleDelete(rate)}
-                  disabled={busyId === rate.id}
-                >
-                  Delete
-                </button>
-              </div>
-            </div>
-          )
-        })}
-      </div>
     </div>
   )
 }
@@ -668,11 +484,6 @@ function OrderList() {
                   {item.quantity}× {item.title}
                 </span>
               ))}
-              {o.shipping_label && (
-                <span className="admin-order-row-item">
-                  Shipping: {o.shipping_label} ({formatPrice(o.shipping_cents || 0)})
-                </span>
-              )}
             </div>
 
             {canManage && (

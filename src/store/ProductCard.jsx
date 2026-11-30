@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { Link } from '../router'
 import Price from './Price'
+import { fulfillmentLabel } from './fulfillment'
 
 export default function ProductCard({ product, quantityInCart, onAdd, onChangeQuantity }) {
   const [qty, setQty] = useState(1)
   const soldOut = product.stock_quantity <= 0
   const maxAddable = Math.max(0, product.stock_quantity - quantityInCart)
   const href = `/storebeta/product/${product.id}`
+  const fulfillment = fulfillmentLabel(product.fulfillment_type)
 
   return (
     <div className={`store-card ${soldOut ? 'is-sold-out' : ''}`}>
@@ -26,6 +28,7 @@ export default function ProductCard({ product, quantityInCart, onAdd, onChangeQu
         <div className="store-card-price">
           <Price product={product} />
         </div>
+        {fulfillment && <div className="store-fulfillment-tag">{fulfillment}</div>}
         {product.description && <p className="store-card-desc">{product.description}</p>}
 
         {!soldOut && (
