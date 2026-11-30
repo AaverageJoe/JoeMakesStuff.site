@@ -191,20 +191,25 @@ export default function StoreProductEditor({ productId, onBack }) {
             <span>Visible on the store page</span>
           </label>
 
-          {groups.length > 0 && (
+          {groups.some((g) => !g.auto_rule) && (
             <div className="admin-field">
               <span>Groups</span>
+              <p className="admin-muted" style={{ margin: '0 0 8px' }}>
+                "Available"/"Out of Stock" aren't listed here — they're set automatically from stock quantity.
+              </p>
               <div className="admin-checkbox-list">
-                {groups.map((group) => (
-                  <label className="admin-checkbox-field" key={group.id}>
-                    <input
-                      type="checkbox"
-                      checked={groupIds.includes(group.id)}
-                      onChange={() => toggleGroup(group.id)}
-                    />
-                    <span>{group.title}</span>
-                  </label>
-                ))}
+                {groups
+                  .filter((g) => !g.auto_rule)
+                  .map((group) => (
+                    <label className="admin-checkbox-field" key={group.id}>
+                      <input
+                        type="checkbox"
+                        checked={groupIds.includes(group.id)}
+                        onChange={() => toggleGroup(group.id)}
+                      />
+                      <span>{group.title}</span>
+                    </label>
+                  ))}
               </div>
             </div>
           )}

@@ -178,13 +178,16 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_store_order_items_order ON store_order_items(order_id);
 
-  -- Admin-named, admin-assigned groups for browsing the store (e.g.
-  -- "Available" / "Out of Stock" to start, but general-purpose — a product
-  -- can belong to any number of groups).
+  -- Admin-named groups for browsing the store. Most are manually tagged
+  -- (store_product_groups), but a group can instead have an auto_rule —
+  -- "Available"/"Out of Stock" compute their membership live from each
+  -- product's actual stock_quantity instead, so they never need re-tagging
+  -- by hand as stock changes.
   CREATE TABLE IF NOT EXISTS store_groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL DEFAULT '',
-    sort_order INTEGER NOT NULL DEFAULT 0
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    auto_rule TEXT
   );
 
   CREATE TABLE IF NOT EXISTS store_product_groups (
@@ -226,13 +229,26 @@ if (!storeProductColumns.some((c) => c.name === 'sale_price_cents')) {
   db.exec(`ALTER TABLE store_products ADD COLUMN sale_price_cents INTEGER`)
 }
 
+// Migration: `auto_rule` was added to store_groups after the initial
+// schema. One-time backfill: the "Available"/"Out of Stock" groups already
+// seeded on earlier installs become the automatic ones, rather than asking
+// existing sites to recreate them from scratch.
+const storeGroupColumns = db.prepare(`PRAGMA table_info(store_groups)`).all()
+if (!storeGroupColumns.some((c) => c.name === 'auto_rule')) {
+  db.exec(`ALTER TABLE store_groups ADD COLUMN auto_rule TEXT`)
+  db.prepare(`UPDATE store_groups SET auto_rule = 'in_stock' WHERE title = 'Available' AND auto_rule IS NULL`).run()
+  db.prepare(`UPDATE store_groups SET auto_rule = 'out_of_stock' WHERE title = 'Out of Stock' AND auto_rule IS NULL`).run()
+}
+
 // Seed two starter groups for the store's browse tabs — admin-renameable
-// and extendable from Admin → Store → Groups from here on.
+// and extendable from Admin → Store → Groups from here on. Membership for
+// both is computed live from stock_quantity (see auto_rule above), not
+// manually tagged.
 const storeGroupCount = db.prepare(`SELECT COUNT(*) AS n FROM store_groups`).get()
 if (storeGroupCount.n === 0) {
-  const insertGroup = db.prepare(`INSERT INTO store_groups (title, sort_order) VALUES (?, ?)`)
-  insertGroup.run('Available', 0)
-  insertGroup.run('Out of Stock', 1)
+  const insertGroup = db.prepare(`INSERT INTO store_groups (title, sort_order, auto_rule) VALUES (?, ?, ?)`)
+  insertGroup.run('Available', 0, 'in_stock')
+  insertGroup.run('Out of Stock', 1, 'out_of_stock')
 }
 
 // Bootstrap the single settings row so callers can always UPDATE it.

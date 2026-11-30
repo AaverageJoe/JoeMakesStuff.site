@@ -38,8 +38,11 @@ export default function StorePage() {
   const visibleProducts = useMemo(() => {
     if (!products) return products
     if (activeGroupId === null) return products
+    const activeGroup = groups.find((g) => g.id === activeGroupId)
+    if (activeGroup?.auto_rule === 'in_stock') return products.filter((p) => p.stock_quantity > 0)
+    if (activeGroup?.auto_rule === 'out_of_stock') return products.filter((p) => p.stock_quantity <= 0)
     return products.filter((p) => p.groupIds.includes(activeGroupId))
-  }, [products, activeGroupId])
+  }, [products, activeGroupId, groups])
 
   return (
     <section id="storebeta">

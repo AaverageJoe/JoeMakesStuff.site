@@ -164,6 +164,11 @@ function GroupList() {
               onBlur={() => handleRename(group)}
               disabled={busyId === group.id}
             />
+            {group.auto_rule && (
+              <span className="admin-muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                automatic — {group.auto_rule === 'in_stock' ? 'in stock' : 'out of stock'}
+              </span>
+            )}
             <div className="admin-project-row-controls">
               <button
                 className="admin-btn admin-btn-ghost admin-btn-small admin-btn-danger"
