@@ -257,6 +257,12 @@
   margin-top: 8px;
 }
 
+.admin-order-filter {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+
 .admin-status-ok {
   color: #7cd992;
   font-size: 13px;

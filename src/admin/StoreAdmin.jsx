@@ -359,6 +359,7 @@ function ProductList({ onSelect }) {
 
 function OrderList() {
   const [orders, setOrders] = useState(null)
+  const [filter, setFilter] = useState('pending') // 'pending' (paid, awaiting fulfillment) | 'all'
   const [emailConfigured, setEmailConfigured] = useState(false)
   const [busyId, setBusyId] = useState(null)
   const [error, setError] = useState('')
@@ -380,6 +381,8 @@ function OrderList() {
   if (error) return <div className="admin-error">{error}</div>
   if (!orders) return <div className="admin-muted">Loading orders…</div>
   if (orders.length === 0) return <p className="admin-muted">No orders yet.</p>
+
+  const visibleOrders = filter === 'pending' ? orders.filter((o) => o.status === 'paid') : orders
 
   const setRowMessage = (orderId, type, text) => {
     setRowMessages((prev) => ({ ...prev, [orderId]: { type, text } }))
@@ -447,6 +450,23 @@ function OrderList() {
 
   return (
     <div className="admin-card">
+      <div className="admin-order-filter">
+        <button
+          type="button"
+          className={`admin-tab ${filter === 'pending' ? 'active' : ''}`}
+          onClick={() => setFilter('pending')}
+        >
+          Needs action
+        </button>
+        <button
+          type="button"
+          className={`admin-tab ${filter === 'all' ? 'active' : ''}`}
+          onClick={() => setFilter('all')}
+        >
+          All orders
+        </button>
+      </div>
+
       {error && (
         <div className="admin-error" style={{ marginBottom: 16 }}>
           {error}
@@ -458,7 +478,12 @@ function OrderList() {
           RESEND_API_KEY is added to .env.
         </p>
       )}
-      {orders.map((o) => {
+      {visibleOrders.length === 0 && (
+        <p className="admin-muted">
+          {filter === 'pending' ? 'Nothing waiting on you right now.' : 'No orders yet.'}
+        </p>
+      )}
+      {visibleOrders.map((o) => {
         const addressLines = formatShippingAddress(o.shipping_address)
         const canManage = o.status === 'paid' || o.status === 'fulfilled'
         const rowMsg = rowMessages[o.id]
